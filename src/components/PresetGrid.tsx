@@ -36,6 +36,7 @@ const CAT_COLORS: Record<PresetCategory, string> = {
   display: '#1d3a42',
   camera: '#2c2f44',
   degradation: '#3b2b2c',
+  print: '#3a3228',
   special: '#292440',
   custom: '#1e3630',
 };
@@ -66,6 +67,7 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
   const [filterDimension, setFilterDimension] = useState<FilterDimension>('category');
   const [selectedCat, setSelectedCat] = useState<CategoryTab>('all');
   const [selectedEra, setSelectedEra] = useState<EraTab>('all');
+  const [yearSortAsc, setYearSortAsc] = useState(true);
   const [search, setSearch] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [showSaveForm, setShowSaveForm] = useState(false);
@@ -81,6 +83,7 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
     { id: 'display', label: CATEGORY_LABELS.display },
     { id: 'camera', label: CATEGORY_LABELS.camera },
     { id: 'degradation', label: CATEGORY_LABELS.degradation },
+    { id: 'print', label: CATEGORY_LABELS.print },
     { id: 'special', label: CATEGORY_LABELS.special },
     { id: 'custom', label: CATEGORY_LABELS.custom },
   ];
@@ -96,6 +99,7 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
 
   const filtered = useMemo(() => {
     let list = presets;
+    const preserveRecentOrder = filterDimension === 'category' && selectedCat === 'recent';
 
     if (filterDimension === 'category') {
       if (selectedCat === 'favorites') {
@@ -110,8 +114,6 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
       if (selectedEra !== 'all') {
         list = presets.filter((p) => p.era === selectedEra);
       }
-      // Sort chronologically in Era mode so timeline progression (1989 -> 2008) is obvious
-      list = [...list].sort((a, b) => parseYear(a) - parseYear(b));
     }
 
     const q = search.trim().toLowerCase();
@@ -129,8 +131,21 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
         );
       });
     }
+
+    // Default chronological sort by year across all preset views (except "recent" history order)
+    if (!preserveRecentOrder) {
+      list = [...list].sort((a, b) => {
+        const ya = parseYear(a);
+        const yb = parseYear(b);
+        if (ya === 9999 && yb === 9999) return 0;
+        if (ya === 9999) return 1;
+        if (yb === 9999) return -1;
+        return yearSortAsc ? ya - yb : yb - ya;
+      });
+    }
+
     return list;
-  }, [favoriteIds, filterDimension, presets, recentIds, search, selectedCat, selectedEra]);
+  }, [favoriteIds, filterDimension, presets, recentIds, search, selectedCat, selectedEra, yearSortAsc]);
 
   const flashToast = (msg: string) => {
     setToast(msg);
@@ -252,6 +267,15 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
                 按年代
               </button>
             </div>
+            <button
+              type="button"
+              className="year-sort-btn"
+              onClick={() => setYearSortAsc((v) => !v)}
+              title={yearSortAsc ? '当前按年份升序（早→晚），点击切为降序' : '当前按年份降序（晚→早），点击切为升序'}
+              aria-label="切换年份排序方向"
+            >
+              {yearSortAsc ? '年份 ↑' : '年份 ↓'}
+            </button>
             <span className="preset-count-badge mono-count">{filtered.length}/{presets.length}</span>
           </div>
         </>
@@ -260,17 +284,28 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
       {/* Filter chips row (Category or Era) + compact dimension toggle on mobile */}
       <div className="preset-chips-bar">
         {variant === 'horizontal' && (
-          <button
-            type="button"
-            className={`dim-toggle-chip ${filterDimension === 'era' ? 'era-active' : ''}`}
-            onClick={() =>
-              setFilterDimension((d) => (d === 'category' ? 'era' : 'category'))
-            }
-            title="切换按使用类别或按年代筛选"
-            aria-label="切换类别或年代筛选"
-          >
-            {filterDimension === 'category' ? '类别 ⇄' : '年代 ⇄'}
-          </button>
+          <>
+            <button
+              type="button"
+              className={`dim-toggle-chip ${filterDimension === 'era' ? 'era-active' : ''}`}
+              onClick={() =>
+                setFilterDimension((d) => (d === 'category' ? 'era' : 'category'))
+              }
+              title="切换按使用类别或按年代筛选"
+              aria-label="切换类别或年代筛选"
+            >
+              {filterDimension === 'category' ? '类别 ⇄' : '年代 ⇄'}
+            </button>
+            <button
+              type="button"
+              className="dim-toggle-chip year-sort-chip"
+              onClick={() => setYearSortAsc((v) => !v)}
+              title="切换年份升序/降序"
+              aria-label="切换年份排序"
+            >
+              {yearSortAsc ? '年↑' : '年↓'}
+            </button>
+          </>
         )}
 
         <div className="preset-chips-scroll">

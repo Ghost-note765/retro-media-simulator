@@ -148,6 +148,7 @@ export const App: React.FC = () => {
             kind: 'gif',
             width: gif.width,
             height: gif.height,
+            fileBytes: file.size,
             durationSec: Math.max(0.2, gif.totalDurationMs / 1000),
             frameCount: gif.frames.length,
             isBuiltInSample: false,
@@ -183,6 +184,7 @@ export const App: React.FC = () => {
             kind: 'video',
             width: video.videoWidth || 640,
             height: video.videoHeight || 480,
+            fileBytes: file.size,
             durationSec: Number.isFinite(video.duration) ? video.duration : 5.0,
             isBuiltInSample: false,
           },
@@ -235,6 +237,7 @@ export const App: React.FC = () => {
           kind: 'image',
           width,
           height,
+          fileBytes: file.size,
           isBuiltInSample: false,
         },
       });
@@ -548,9 +551,13 @@ export const App: React.FC = () => {
       mediaInfo={mediaInfo}
       nodes={store.nodes}
       stats={renderStats}
-      onRequestImageData={(scale) => viewportRef.current?.renderExportImageData(scale) ?? null}
+      onRequestImageData={(scale, resizeOpts) =>
+        viewportRef.current?.renderExportImageData(scale, resizeOpts) ?? null
+      }
       onResetTemporal={() => viewportRef.current?.resetTemporalForExport()}
-      onSampleFrameAt={(t, s) => viewportRef.current?.sampleFrameAt(t, s) ?? Promise.resolve(null)}
+      onSampleFrameAt={(t, s, resizeOpts) =>
+        viewportRef.current?.sampleFrameAt(t, s, resizeOpts) ?? Promise.resolve(null)
+      }
       onEnableDynamicEffect={store.enableCrtDynamicGlow}
       onClose={inline ? undefined : () => setExportOpen(false)}
     />

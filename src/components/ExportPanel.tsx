@@ -1,13 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { extractCpuExportTasks } from '../engine/CpuPassClient';
 import {
+  computeTargetVideoBitrate,
   exportAnimatedGif,
   exportRenderedVideo,
   exportStaticImage,
+  imageDataToBlob,
   type FrameSampler,
 } from '../engine/MediaExporter';
 import { SHADER_DEF_MAP } from '../engine/ShaderRegistry';
-import type { ExportFormat, ExportOptions, MediaInfo, RenderStats } from '../types/media';
+import type {
+  ExportFormat,
+  ExportOptions,
+  ExportResizeOptions,
+  ExportResizeSampling,
+  MediaInfo,
+  RenderStats,
+} from '../types/media';
 import type { FilterNodeConfig } from '../types/pipeline';
 
 interface ExportPanelProps {
@@ -17,7 +26,10 @@ interface ExportPanelProps {
   mediaInfo: MediaInfo | null;
   nodes: FilterNodeConfig[];
   stats: RenderStats | null;
-  onRequestImageData: (scale: 1 | 2 | 3 | 4) => {
+  onRequestImageData: (
+    scale: number,
+    resizeOpts?: ExportResizeOptions
+  ) => {
     imageData: ImageData;
     width: number;
     height: number;
@@ -35,6 +47,20 @@ const FORMAT_CARDS: { id: ExportFormat; title: string; sub: string }[] = [
   { id: 'video', title: '视频', sub: 'MP4 / WebM' },
 ];
 
+const SCALE_PRESETS: number[] = [0.25, 0.5, 0.75, 1, 2, 3, 4];
+const LONG_EDGE_QUICK: number[] = [320, 640, 1080];
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '—';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatScaleLabel(s: number): string {
+  return s < 1 ? `${s}×` : `${s}×`;
+}
+
 export const ExportPanel: React.FC<ExportPanelProps> = ({
   open,
   inline = false,
@@ -50,7 +76,9 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
 }) => {
   const [format, setFormat] = useState<ExportFormat>('png');
   const [quality, setQuality] = useState(0.92);
-  const [scale, setScale] = useState<1 | 2 | 3 | 4>(1);
+  const [scale, setScale] = useState<number>(1);
+  const [customLongEdgeText, setCustomLongEdgeText] = useState('');
+  const [resizeSampling, setResizeSampling] = useState<ExportResizeSampling>('auto');
   const [filename, setFilename] = useState(defaultFilename);
   const [useCpuPrecisionPass, setUseCpuPrecisionPass] = useState(true);
   const [gifFps, setGifFps] = useState(12);
@@ -61,6 +89,11 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ ratio: number; label: string } | null>(null);
   const [resultMsg, setResultMsg] = useState<string | null>(null);
+  const [sizePreview, setSizePreview] = useState<{
+    loading: boolean;
+    label: string;
+    detail?: string;
+  }>({ loading: false, label: '等待测算…' });
 
   useEffect(() => {
     if (open || inline) {
@@ -71,11 +104,153 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
     }
   }, [open, inline, defaultFilename, mediaInfo?.durationSec]);
 
-  if (!open && !inline) return null;
+  const parsedCustomLongEdge = useMemo(() => {
+    const trimmed = customLongEdgeText.trim();
+    if (!trimmed) return undefined;
+    const n = Number.parseInt(trimmed, 10);
+    if (!Number.isFinite(n) || n < 32) return undefined;
+    return Math.min(4096, n);
+  }, [customLongEdgeText]);
 
-  const outW = (stats?.outputWidth ?? 0) * scale;
-  const outH = (stats?.outputHeight ?? 0) * scale;
-  const cpuTasks = extractCpuExportTasks(nodes);
+  const baseW = stats?.outputWidth ?? 0;
+  const baseH = stats?.outputHeight ?? 0;
+
+  const { outW, outH, effectiveScale, isDownscaling } = useMemo(() => {
+    if (baseW <= 0 || baseH <= 0) {
+      return { outW: 0, outH: 0, effectiveScale: scale, isDownscaling: scale < 1 };
+    }
+    if (parsedCustomLongEdge) {
+      const longEdge = Math.max(baseW, baseH, 1);
+      const ratio = parsedCustomLongEdge / longEdge;
+      const w = Math.max(16, Math.min(4096, Math.round(baseW * ratio)));
+      const h = Math.max(16, Math.min(4096, Math.round(baseH * ratio)));
+      return {
+        outW: w,
+        outH: h,
+        effectiveScale: ratio,
+        isDownscaling: w < baseW || h < baseH,
+      };
+    }
+    const w = Math.max(16, Math.min(4096, Math.round(baseW * scale)));
+    const h = Math.max(16, Math.min(4096, Math.round(baseH * scale)));
+    return {
+      outW: w,
+      outH: h,
+      effectiveScale: scale,
+      isDownscaling: scale < 1,
+    };
+  }, [baseW, baseH, parsedCustomLongEdge, scale]);
+
+  const cpuTasks = useMemo(() => extractCpuExportTasks(nodes), [nodes]);
+
+  const nodesSignature = useMemo(
+    () =>
+      nodes
+        .map((n) => `${n.id}:${n.enabled ? 1 : 0}:${n.sampling}:${JSON.stringify(n.params)}`)
+        .join('|'),
+    [nodes]
+  );
+
+  // Live debounced export file-size preview (exact toBlob bytes for PNG/JPG, smart estimate for GIF/Video)
+  useEffect(() => {
+    if ((!open && !inline) || busy || baseW <= 0 || baseH <= 0) return;
+
+    let cancelled = false;
+    setSizePreview((prev) => ({ ...prev, loading: true }));
+
+    const timer = window.setTimeout(async () => {
+      try {
+        const resizeOpts: ExportResizeOptions = {
+          maxLongEdge: parsedCustomLongEdge,
+          resizeSampling,
+        };
+
+        if (format === 'png' || format === 'jpeg') {
+          const rendered = onRequestImageData(scale, resizeOpts);
+          if (cancelled || !rendered) return;
+          const blob = await imageDataToBlob(rendered.imageData, format, quality);
+          if (cancelled) return;
+
+          const parts: string[] = [];
+          if (mediaInfo?.fileBytes && mediaInfo.fileBytes > 0) {
+            const pct = Math.round(((blob.size - mediaInfo.fileBytes) / mediaInfo.fileBytes) * 100);
+            parts.push(`较原文件 ${pct > 0 ? `+${pct}%` : `${pct}%`}`);
+          }
+          if (useCpuPrecisionPass && cpuTasks.length > 0) {
+            parts.push('导出含 CPU 精确通道时略有浮动');
+          }
+          setSizePreview({
+            loading: false,
+            label: formatBytes(blob.size),
+            detail: parts.length > 0 ? parts.join(' · ') : '实测精确体积',
+          });
+          return;
+        }
+
+        if (format === 'gif') {
+          const rendered = onRequestImageData(scale, resizeOpts);
+          if (cancelled || !rendered) return;
+          const singlePng = await imageDataToBlob(rendered.imageData, 'png', 1);
+          if (cancelled) return;
+          const totalFrames = Math.max(2, Math.round(clipDurationSec * gifFps));
+          // GIF LZW compresses 8-bit indexed frames roughly 0.45..0.85x of single RGB PNG entropy
+          const ditherFactor = gifDither ? 1.18 : 0.88;
+          const minBytes = singlePng.size * totalFrames * 0.34 * ditherFactor;
+          const maxBytes = singlePng.size * totalFrames * 0.68 * ditherFactor;
+          setSizePreview({
+            loading: false,
+            label: `约 ${formatBytes(minBytes)} ~ ${formatBytes(maxBytes)}`,
+            detail: `${totalFrames} 帧 @ ${gifFps}fps 估算`,
+          });
+          return;
+        }
+
+        // Video estimate based on resolution-adaptive bitrate
+        const encW = outW % 2 === 0 ? outW : outW + 1;
+        const encH = outH % 2 === 0 ? outH : outH + 1;
+        const bitrate = computeTargetVideoBitrate(encW, encH, videoContainerFps);
+        const nominalBytes = (bitrate * clipDurationSec) / 8;
+        setSizePreview({
+          loading: false,
+          label: `约 ${formatBytes(nominalBytes * 0.65)} ~ ${formatBytes(nominalBytes * 1.15)}`,
+          detail: `${Math.round(bitrate / 1000)} kbps · ${clipDurationSec.toFixed(1)}s`,
+        });
+      } catch {
+        if (!cancelled) {
+          setSizePreview({ loading: false, label: '暂无法估算' });
+        }
+      }
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    open,
+    inline,
+    busy,
+    baseW,
+    baseH,
+    outW,
+    outH,
+    format,
+    quality,
+    scale,
+    parsedCustomLongEdge,
+    resizeSampling,
+    gifFps,
+    gifDither,
+    videoContainerFps,
+    clipDurationSec,
+    useCpuPrecisionPass,
+    cpuTasks.length,
+    mediaInfo?.fileBytes,
+    nodesSignature,
+    onRequestImageData,
+  ]);
+
+  if (!open && !inline) return null;
 
   // P1 #6: Detect static image with zero animated nodes in current chain
   const hasAnimatedShader = nodes.some(
@@ -89,10 +264,17 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
     setResultMsg(null);
     setProgress(null);
 
+    const resizeOpts: ExportResizeOptions = {
+      maxLongEdge: parsedCustomLongEdge,
+      resizeSampling,
+    };
+
     const opts: ExportOptions = {
       format,
       quality,
       scale,
+      maxLongEdge: parsedCustomLongEdge,
+      resizeSampling,
       filename: filename.trim() || defaultFilename,
       useCpuPrecisionPass,
       gifFps,
@@ -103,29 +285,28 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
 
     try {
       if (format === 'png' || format === 'jpeg') {
-        const rendered = onRequestImageData(scale);
+        const rendered = onRequestImageData(scale, resizeOpts);
         if (!rendered) throw new Error('画布尚未就绪，无法导出。');
         const res = await exportStaticImage(rendered.imageData, nodes, opts);
-        const kb = (res.bytes / 1024).toFixed(1);
         const cpuNote = res.cpuPasses > 0 ? `（含 ${res.cpuPasses} 项 CPU 精确通道）` : '';
-        setResultMsg(`已导出 ${res.filename}（${res.width}×${res.height}，${kb} KB）${cpuNote}`);
+        setResultMsg(
+          `已导出 ${res.filename}（${res.width}×${res.height}，${formatBytes(res.bytes)}）${cpuNote}`
+        );
       } else if (format === 'gif') {
         onResetTemporal();
         const res = await exportAnimatedGif(onSampleFrameAt, nodes, opts, (ratio, label) =>
           setProgress({ ratio, label })
         );
-        const kb = (res.bytes / 1024).toFixed(1);
         setResultMsg(
-          `已导出动图 ${res.filename}（${res.width}×${res.height}，${res.frameCount} 帧，${kb} KB）`
+          `已导出动图 ${res.filename}（${res.width}×${res.height}，${res.frameCount} 帧，${formatBytes(res.bytes)}）`
         );
       } else {
         onResetTemporal();
         const res = await exportRenderedVideo(onSampleFrameAt, nodes, opts, (ratio, label) =>
           setProgress({ ratio, label })
         );
-        const kb = (res.bytes / 1024).toFixed(1);
         setResultMsg(
-          `已导出视频 ${res.filename}（${res.width}×${res.height}，${res.frameCount} 帧 @ ${videoContainerFps}fps，${kb} KB）`
+          `已导出视频 ${res.filename}（${res.width}×${res.height}，${res.frameCount} 帧 @ ${videoContainerFps}fps，${formatBytes(res.bytes)}）`
         );
       }
     } catch (err) {
@@ -149,7 +330,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
       )}
 
       <div className="export-body">
-        {/* 4 Format Cards (Section 1.2) */}
+        {/* 4 Format Cards */}
         <div className="format-card-grid" role="radiogroup" aria-label="选择导出格式">
           {FORMAT_CARDS.map((card) => {
             const dimmed = isStaticWithoutMotion && (card.id === 'gif' || card.id === 'video');
@@ -167,7 +348,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           })}
         </div>
 
-        {/* P1 #6 Static-image GIF/Video guard */}
+        {/* Static-image GIF/Video guard */}
         {isStaticWithoutMotion && isDynamicFormat && (
           <div className="static-motion-guard">
             <span>当前为静态图且链路无动态效果，导出将是静止帧。</span>
@@ -269,21 +450,83 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           </>
         )}
 
+        {/* Export Resize: Downscale (0.25x..0.75x) + Original (1x) + Integer Upscale (2x..4x) */}
         <div className="export-field">
-          <label>整数倍像素放大（最近邻无插值）</label>
-          <div className="seg-group">
-            {([1, 2, 3, 4] as const).map((s) => (
+          <div className="slider-head">
+            <label>导出尺寸缩放（支持缩小与整数放大）</label>
+            <span className="mono-val">
+              {parsedCustomLongEdge
+                ? `最长边 ${parsedCustomLongEdge}px`
+                : `${Math.round(effectiveScale * 100)}%`}
+            </span>
+          </div>
+          <div className="seg-group export-scale-grid">
+            {SCALE_PRESETS.map((s) => (
               <button
                 key={s}
                 type="button"
-                className={`seg-btn ${scale === s ? 'active' : ''}`}
-                onClick={() => setScale(s)}
+                className={`seg-btn ${!parsedCustomLongEdge && scale === s ? 'active' : ''}`}
+                onClick={() => {
+                  setCustomLongEdgeText('');
+                  setScale(s);
+                }}
               >
-                {s}×
+                {formatScaleLabel(s)}
               </button>
             ))}
           </div>
+
+          <div className="export-long-edge-row">
+            <span className="export-sub-label">或指定最长边</span>
+            <div className="export-quick-edges">
+              {LONG_EDGE_QUICK.map((px) => (
+                <button
+                  key={px}
+                  type="button"
+                  className={`mini-btn ${parsedCustomLongEdge === px ? 'accent-outline' : ''}`}
+                  onClick={() => setCustomLongEdgeText(String(px))}
+                >
+                  {px}
+                </button>
+              ))}
+            </div>
+            <input
+              type="number"
+              className="export-edge-input"
+              min={32}
+              max={4096}
+              step={16}
+              placeholder="px"
+              aria-label="自定义导出最长边像素"
+              value={customLongEdgeText}
+              onChange={(e) => setCustomLongEdgeText(e.target.value)}
+            />
+          </div>
         </div>
+
+        {isDownscaling && (
+          <div className="export-field">
+            <label>缩小采样方式</label>
+            <div className="seg-group">
+              {(
+                [
+                  { id: 'auto', label: '自动' },
+                  { id: 'nearest', label: '最近邻（硬像素）' },
+                  { id: 'linear', label: '双线性（平滑）' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={`seg-btn ${resizeSampling === opt.id ? 'active' : ''}`}
+                  onClick={() => setResizeSampling(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <label className="param-row bool-row">
           <span className="param-label">
@@ -300,9 +543,23 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           </label>
         </label>
 
-        <div className="export-summary">
-          <span>实际导出分辨率</span>
-          <strong className="mono-val">{outW > 0 ? `${outW} × ${outH} px` : '等待渲染'}</strong>
+        {/* Live Resolution + File-Size Preview Card */}
+        <div className="export-summary export-summary-card">
+          <div className="export-summary-row">
+            <span>实际导出分辨率</span>
+            <strong className="mono-val">
+              {outW > 0 ? `${outW} × ${outH} px` : '等待渲染'}
+            </strong>
+          </div>
+          <div className="export-summary-row">
+            <span>{format === 'png' || format === 'jpeg' ? '预计导出大小' : '预估导出体积'}</span>
+            <strong className={`mono-val ${sizePreview.loading ? 'is-dimmed' : ''}`}>
+              {sizePreview.loading ? '测算中…' : sizePreview.label}
+            </strong>
+          </div>
+          {sizePreview.detail && (
+            <div className="export-summary-note">{sizePreview.detail}</div>
+          )}
         </div>
 
         {progress && (
@@ -332,7 +589,13 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           disabled={busy || !stats}
           onClick={handleExport}
         >
-          {busy ? '正在编码…' : `导出 ${format.toUpperCase()}`}
+          {busy
+            ? '正在编码…'
+            : `导出 ${format.toUpperCase()}${
+                !sizePreview.loading && sizePreview.label && !sizePreview.label.includes('等待')
+                  ? ` · ${sizePreview.label}`
+                  : ''
+              }`}
         </button>
       </div>
     </div>

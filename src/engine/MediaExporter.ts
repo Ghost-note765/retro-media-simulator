@@ -1,7 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import type { ExportOptions } from '../types/media';
+import type { ExportOptions, ExportResizeOptions } from '../types/media';
 import type { FilterNodeConfig } from '../types/pipeline';
 import { extractCpuExportTasks, runCpuPassTasks } from './CpuPassClient';
 import { encodeAnimatedGif, type GifEncodeFrame } from './GifEncoder';
@@ -150,11 +150,21 @@ export async function exportStaticImage(
   };
 }
 
-export type FrameSampler = (timeSec: number, scale: 1 | 2 | 3 | 4) => Promise<{
+export type FrameSampler = (
+  timeSec: number,
+  scale: number,
+  resizeOpts?: ExportResizeOptions
+) => Promise<{
   imageData: ImageData;
   width: number;
   height: number;
 } | null>;
+
+export function computeTargetVideoBitrate(width: number, height: number, fps: number): number {
+  const pxPerSec = Math.max(1, width * height * fps);
+  // Scale bitrate smoothly with pixel area so downscaled retro exports stay compact
+  return Math.round(Math.max(350_000, Math.min(4_500_000, pxPerSec * 0.22)));
+}
 
 /**
  * Export an Animated GIF using deterministic frame stepping + pure local GIF89a LZW encoder.
@@ -175,10 +185,15 @@ export async function exportAnimatedGif(
   let width = 0;
   let height = 0;
 
+  const resizeOpts: ExportResizeOptions = {
+    maxLongEdge: options.maxLongEdge,
+    resizeSampling: options.resizeSampling,
+  };
+
   for (let i = 0; i < totalFrames; i++) {
     const t = i / fps;
     onProgress?.(i / totalFrames, `渲染帧 ${i + 1}/${totalFrames}`);
-    const sampled = await sampleFrameAt(t, options.scale);
+    const sampled = await sampleFrameAt(t, options.scale, resizeOpts);
     if (!sampled) throw new Error('无法采样当前渲染帧。');
     let data = sampled.imageData;
     if (cpuTasks.length > 0) {
@@ -242,7 +257,12 @@ export async function exportRenderedVideo(
   const frameIntervalMs = 1000 / containerFps;
   const cpuTasks = options.useCpuPrecisionPass ? extractCpuExportTasks(nodes) : [];
 
-  const first = await sampleFrameAt(0, options.scale);
+  const resizeOpts: ExportResizeOptions = {
+    maxLongEdge: options.maxLongEdge,
+    resizeSampling: options.resizeSampling,
+  };
+
+  const first = await sampleFrameAt(0, options.scale, resizeOpts);
   if (!first) throw new Error('画布尚未就绪，无法导出视频。');
 
   // Ensure even dimensions for H.264 / VP9 encoders
@@ -257,9 +277,10 @@ export async function exportRenderedVideo(
   ctx.imageSmoothingEnabled = false;
 
   const stream = offCanvas.captureStream(containerFps);
+  const bitrate = computeTargetVideoBitrate(encW, encH, containerFps);
   const recorder = new MediaRecorder(stream, {
     mimeType: mime,
-    videoBitsPerSecond: 4_500_000,
+    videoBitsPerSecond: bitrate,
   });
 
   const chunks: Blob[] = [];
@@ -277,7 +298,7 @@ export async function exportRenderedVideo(
   for (let i = 0; i < totalFrames; i++) {
     const t = i / containerFps;
     onProgress?.(i / totalFrames, `编码视频帧 ${i + 1}/${totalFrames} (${containerFps}fps)`);
-    const sampled = i === 0 ? first : await sampleFrameAt(t, options.scale);
+    const sampled = i === 0 ? first : await sampleFrameAt(t, options.scale, resizeOpts);
     if (!sampled) break;
     let data = sampled.imageData;
     if (cpuTasks.length > 0) {

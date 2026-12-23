@@ -3023,3 +3023,104 @@ input[type="range"]:focus {
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
+
+
+/* Chronological Year Sort Button */
+.year-sort-btn {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.year-sort-btn:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.year-sort-chip {
+  padding: 0 7px !important;
+  font-family: var(--font-mono);
+}
+
+/* Export Downscale / Long-Edge Controls & Live File-Size Preview */
+.export-scale-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.export-scale-grid .seg-btn {
+  padding: 5px 2px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+
+.export-long-edge-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  flex-wrap: wrap;
+}
+
+.export-sub-label {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.export-quick-edges {
+  display: flex;
+  gap: 4px;
+}
+
+.export-edge-input {
+  width: 74px !important;
+  height: 26px !important;
+  padding: 0 7px !important;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11.5px !important;
+  font-family: var(--font-mono);
+  text-align: right;
+  outline: none;
+}
+
+.export-edge-input:focus {
+  border-color: var(--accent);
+}
+
+.export-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: stretch !important;
+}
+
+.export-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.export-summary-row .is-dimmed {
+  opacity: 0.6;
+}
+
+.export-summary-note {
+  font-size: 11px;
+  color: var(--text-dim);
+  text-align: right;
+  line-height: 1.35;
+}

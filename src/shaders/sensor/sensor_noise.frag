@@ -17,7 +17,7 @@ uniform float uChromaNoise;
 uniform float uHighlightClip;
 uniform float uEdgeSharpen;
 uniform float uGrainSize;
-// 0 = Neutral (identity), 1 = 2003 CCD (cool clean), 2 = 2006 Flip CMOS (cyan-shadow low DR), 3 = MiniDV 3CCD
+// 0 = Neutral (identity), 1 = 2003 CCD (cool clean), 2 = 2006 Flip CMOS (cyan-shadow low DR), 3 = MiniDV 3CCD, 4 = 1999 USB 1.1 WebCam CMOS
 uniform int uColorProfile;
 uniform int uAnimatedNoise;
 
@@ -66,6 +66,19 @@ vec3 applyDeviceMatrix(vec3 c, int profile) {
       vec3(0.00, 0.02, 1.05)
     );
     return minidv * c;
+  }
+  if (profile == 4) {
+    // 1999 cheap USB 1.1 WebCam CMOS (QQ/MSN cam): cramped DR, harsh highlight blow-out, cold purple-blue dark current
+    const mat3 webcam99 = mat3(
+      vec3(0.92, 0.05, 0.04),
+      vec3(0.01, 0.91, 0.05),
+      vec3(0.06, 0.05, 0.99)
+    );
+    vec3 outC = webcam99 * c;
+    outC = (outC - 0.48) * 1.24 + 0.48;
+    float darkMask = pow(1.0 - clamp(dot(c, vec3(0.299, 0.587, 0.114)), 0.0, 1.0), 1.8);
+    outC += vec3(0.038, 0.010, 0.052) * darkMask;
+    return outC;
   }
   return c;
 }

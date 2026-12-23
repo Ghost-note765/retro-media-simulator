@@ -1,12 +1,15 @@
 /*
   CpuPassWorker.ts — Dedicated Web Worker for CPU-grade deterministic passes:
-  1. True Serpentine Floyd-Steinberg Error Diffusion (RGB bit-depth / Web 216 / 16-color VGA)
-  2. True Multi-Generation JPEG Re-encoding (real browser libjpeg encode/decode loop)
+  1. True Serpentine Floyd-Steinberg Error Diffusion (RGB bit-depth / Web 216 / 16-color VGA / 1-bit Mono)
+  2. True Bill Atkinson 1984 6/8 Error Diffusion (Macintosh / Thermal Fax crisp 1-bit & indexed palettes)
+  3. True Multi-Generation JPEG Re-encoding (real browser libjpeg encode/decode loop)
 */
 
+export type CpuDitherColorMode = 'bitdepth' | 'web216' | 'vga16' | 'mono1bit';
+
 export interface CpuDitherTask {
-  type: 'floyd_steinberg';
-  colorMode: 'bitdepth' | 'web216' | 'vga16';
+  type: 'floyd_steinberg' | 'atkinson';
+  colorMode: CpuDitherColorMode;
   bitDepth: number;
   strength: number;
 }
@@ -58,12 +61,18 @@ function quantizeColor(
   r: number,
   g: number,
   b: number,
-  colorMode: 'bitdepth' | 'web216' | 'vga16',
+  colorMode: CpuDitherColorMode,
   bitDepth: number
 ): [number, number, number] {
   const cr = Math.max(0, Math.min(255, r));
   const cg = Math.max(0, Math.min(255, g));
   const cb = Math.max(0, Math.min(255, b));
+
+  if (colorMode === 'mono1bit') {
+    const luma = cr * 0.299 + cg * 0.587 + cb * 0.114;
+    const v = luma >= 127.5 ? 255 : 0;
+    return [v, v, v];
+  }
 
   if (colorMode === 'web216') {
     const step = 51; // 255 / 5
@@ -154,6 +163,62 @@ export function applyFloydSteinberg(
   }
 }
 
+/**
+ * Genuine Bill Atkinson (1984) 6/8 Error Diffusion:
+ * Distributes 1/8 of quantization error to 6 neighbors (discarding 2/8) for airy highlights
+ * and crisp deep blacks characteristic of classic Macintosh & thermal/fax printers.
+ */
+export function applyAtkinsonDither(
+  rgba: Uint8ClampedArray,
+  width: number,
+  height: number,
+  task: CpuDitherTask
+): void {
+  const len = width * height;
+  const buf = new Float32Array(len * 3);
+  for (let i = 0; i < len; i++) {
+    buf[i * 3] = rgba[i * 4];
+    buf[i * 3 + 1] = rgba[i * 4 + 1];
+    buf[i * 3 + 2] = rgba[i * 4 + 2];
+  }
+
+  const str = Math.max(0, Math.min(1.25, task.strength));
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = (y * width + x) * 3;
+      const oldR = buf[idx];
+      const oldG = buf[idx + 1];
+      const oldB = buf[idx + 2];
+
+      const [newR, newG, newB] = quantizeColor(oldR, oldG, oldB, task.colorMode, task.bitDepth);
+      const outIdx = (y * width + x) * 4;
+      rgba[outIdx] = Math.round(newR);
+      rgba[outIdx + 1] = Math.round(newG);
+      rgba[outIdx + 2] = Math.round(newB);
+
+      const errR = ((oldR - newR) * str) / 8;
+      const errG = ((oldG - newG) * str) / 8;
+      const errB = ((oldB - newB) * str) / 8;
+
+      const spread = (nx: number, ny: number) => {
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height) return;
+        const ni = (ny * width + nx) * 3;
+        buf[ni] += errR;
+        buf[ni + 1] += errG;
+        buf[ni + 2] += errB;
+      };
+
+      spread(x + 1, y);
+      spread(x + 2, y);
+      spread(x - 1, y + 1);
+      spread(x, y + 1);
+      spread(x + 1, y + 1);
+      spread(x, y + 2);
+    }
+  }
+}
+
 export async function applyRealJpegReencode(
   rgba: Uint8ClampedArray,
   width: number,
@@ -199,6 +264,8 @@ if (typeof workerSelf.document === 'undefined' && typeof workerSelf.postMessage 
       for (const task of tasks) {
         if (task.type === 'floyd_steinberg') {
           applyFloydSteinberg(data, width, height, task);
+        } else if (task.type === 'atkinson') {
+          applyAtkinsonDither(data, width, height, task);
         } else if (task.type === 'real_jpeg') {
           data = await applyRealJpegReencode(data, width, height, task);
         }

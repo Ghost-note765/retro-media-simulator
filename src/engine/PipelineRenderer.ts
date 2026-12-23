@@ -411,22 +411,55 @@ export class PipelineRenderer {
 
   /**
    * Render exact offscreen output into an upright ImageData (independent of preview zoom/DPR).
+   * Supports both integer pixel upscaling (1x..4x, strictly NEAREST) and aspect-locked downscaling
+   * (0.25x..0.75x or custom maxLongEdge).
    */
   public renderToImageData(
     nodes: FilterNodeConfig[],
     timeSeconds: number,
-    exportScale: 1 | 2 | 3 | 4 = 1,
-    recordTemporalHistory = false
+    exportScale = 1,
+    recordTemporalHistory = false,
+    resizeOpts?: { maxLongEdge?: number; resizeSampling?: 'auto' | 'nearest' | 'linear' }
   ): { imageData: ImageData; width: number; height: number } {
     const gl = this.ctx.gl;
     const chain = this.executeChain(nodes, timeSeconds, recordTemporalHistory);
 
-    const scale = Math.max(1, Math.min(4, Math.round(exportScale)));
-    const targetW = Math.min(this.ctx.maxTextureSize, chain.width * scale);
-    const targetH = Math.min(this.ctx.maxTextureSize, chain.height * scale);
+    const maxTex = this.ctx.maxTextureSize;
+    let targetW: number;
+    let targetH: number;
+
+    const customLong = resizeOpts?.maxLongEdge;
+    if (typeof customLong === 'number' && Number.isFinite(customLong) && customLong >= 16) {
+      const longEdge = Math.max(chain.width, chain.height, 1);
+      const ratio = customLong / longEdge;
+      targetW = Math.max(16, Math.min(maxTex, Math.round(chain.width * ratio)));
+      targetH = Math.max(16, Math.min(maxTex, Math.round(chain.height * ratio)));
+    } else {
+      const scale = Math.max(0.1, Math.min(4, exportScale));
+      targetW = Math.max(16, Math.min(maxTex, Math.round(chain.width * scale)));
+      targetH = Math.max(16, Math.min(maxTex, Math.round(chain.height * scale)));
+    }
+
+    const isUpscalingOrSame = targetW >= chain.width && targetH >= chain.height;
+    let effectiveSampling: SamplingMode;
+    if (resizeOpts?.resizeSampling === 'nearest') {
+      effectiveSampling = 'nearest';
+    } else if (resizeOpts?.resizeSampling === 'linear') {
+      effectiveSampling = isUpscalingOrSame ? 'nearest' : 'linear';
+    } else if (isUpscalingOrSame) {
+      effectiveSampling = 'nearest';
+    } else {
+      // Auto downscale: keep pixel-art / handheld chains crisp, smooth downscale for camera/print chains
+      const hasCrispPixelNode = nodes.some((n) => {
+        if (!n.enabled) return false;
+        const def = SHADER_DEF_MAP.get(n.shaderId);
+        return Boolean(def?.forceNearest);
+      });
+      effectiveSampling = hasCrispPixelNode ? 'nearest' : 'linear';
+    }
 
     let readSlot: FboSlot;
-    if (chain.slot && scale === 1) {
+    if (chain.slot && targetW === chain.width && targetH === chain.height) {
       readSlot = chain.slot;
     } else {
       const blit = this.registry.getBlitProgram();
@@ -435,8 +468,8 @@ export class PipelineRenderer {
       gl.viewport(0, 0, readSlot.width, readSlot.height);
       gl.useProgram(blit.program);
 
-      this.ctx.bindTextureWithSampling(0, chain.texture, 'nearest');
-      this.ctx.bindTextureWithSampling(1, chain.texture, 'nearest');
+      this.ctx.bindTextureWithSampling(0, chain.texture, effectiveSampling);
+      this.ctx.bindTextureWithSampling(1, chain.texture, effectiveSampling);
 
       const uProcessedTex = this.registry.getUniformLocation(blit, 'uProcessedTex');
       if (uProcessedTex) gl.uniform1i(uProcessedTex, 0);

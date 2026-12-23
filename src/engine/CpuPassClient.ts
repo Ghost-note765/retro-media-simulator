@@ -1,6 +1,8 @@
 import type { FilterNodeConfig } from '../types/pipeline';
 import {
+  applyAtkinsonDither,
   applyFloydSteinberg,
+  type CpuDitherColorMode,
   type CpuPassTask,
   type CpuWorkerRequest,
   type CpuWorkerResponse,
@@ -52,11 +54,16 @@ export function extractCpuExportTasks(nodes: FilterNodeConfig[]): CpuPassTask[] 
   const tasks: CpuPassTask[] = [];
   for (const node of nodes) {
     if (!node.enabled) continue;
-    if (node.shaderId === 'quantize_dither' && node.params.ditherMode === 'floyd_steinberg') {
+    if (
+      node.shaderId === 'quantize_dither' &&
+      (node.params.ditherMode === 'floyd_steinberg' || node.params.ditherMode === 'atkinson')
+    ) {
       const cm = String(node.params.colorMode ?? 'bitdepth');
+      const colorMode: CpuDitherColorMode =
+        cm === 'web216' || cm === 'vga16' || cm === 'mono1bit' ? cm : 'bitdepth';
       tasks.push({
-        type: 'floyd_steinberg',
-        colorMode: cm === 'web216' || cm === 'vga16' ? cm : 'bitdepth',
+        type: node.params.ditherMode === 'atkinson' ? 'atkinson' : 'floyd_steinberg',
+        colorMode,
         bitDepth: Number(node.params.bitDepth ?? 5),
         strength: Number(node.params.ditherStrength ?? 0.85),
       });
@@ -148,6 +155,8 @@ export async function runCpuPassTasks(
   for (const task of tasks) {
     if (task.type === 'floyd_steinberg') {
       applyFloydSteinberg(current.data, current.width, current.height, task);
+    } else if (task.type === 'atkinson') {
+      applyAtkinsonDither(current.data, current.width, current.height, task);
     } else if (task.type === 'real_jpeg') {
       current = await applyRealJpegMainThreadFallback(current, task.quality, task.passes);
     }

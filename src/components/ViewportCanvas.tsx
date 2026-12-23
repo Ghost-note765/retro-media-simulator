@@ -14,6 +14,7 @@ import { WebGLContextLostError } from '../engine/WebGLContext';
 import type {
   CompareMode,
   CompareTarget,
+  ExportResizeOptions,
   MediaInfo,
   RenderStats,
   ResolvedLayout,
@@ -28,7 +29,10 @@ export type ActiveMediaSource =
   | { kind: 'demo_video'; canvas: HTMLCanvasElement; info: MediaInfo };
 
 export interface ViewportHandle {
-  renderExportImageData: (scale: 1 | 2 | 3 | 4) => {
+  renderExportImageData: (
+    scale: number,
+    resizeOpts?: ExportResizeOptions
+  ) => {
     imageData: ImageData;
     width: number;
     height: number;
@@ -40,7 +44,8 @@ export interface ViewportHandle {
   resetTemporalForExport: () => void;
   sampleFrameAt: (
     timeSec: number,
-    scale: 1 | 2 | 3 | 4
+    scale: number,
+    resizeOpts?: ExportResizeOptions
   ) => Promise<{ imageData: ImageData; width: number; height: number } | null>;
 }
 
@@ -672,14 +677,14 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
   useImperativeHandle(
     ref,
     () => ({
-      renderExportImageData: (scale: 1 | 2 | 3 | 4) => {
+      renderExportImageData: (scale: number, resizeOpts?: ExportResizeOptions) => {
         const renderer = rendererRef.current;
         const ms = mediaSourceRef.current;
         if (!renderer || !ms || renderer.ctx.isContextLost()) return null;
         const t = isDynamicMedia
           ? playTimeRef.current
           : (performance.now() - startTimeRef.current) * 0.001;
-        return renderer.renderToImageData(nodes, t, scale, false);
+        return renderer.renderToImageData(nodes, t, scale, false, resizeOpts);
       },
       renderPresetThumbnail: (presetNodes: FilterNodeConfig[], workingCanvas: HTMLCanvasElement) => {
         const renderer = rendererRef.current;
@@ -695,7 +700,7 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
       resetTemporalForExport: () => {
         rendererRef.current?.resetTemporalHistory();
       },
-      sampleFrameAt: async (timeSec: number, scale: 1 | 2 | 3 | 4) => {
+      sampleFrameAt: async (timeSec: number, scale: number, resizeOpts?: ExportResizeOptions) => {
         const renderer = rendererRef.current;
         const ms = mediaSourceRef.current;
         if (!renderer || !ms) return null;
@@ -725,7 +730,7 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
             renderer.setSource(ms.video, ms.info.width, ms.info.height, false);
           }
         }
-        return renderer.renderToImageData(nodes, timeSec, scale, true);
+        return renderer.renderToImageData(nodes, timeSec, scale, true, resizeOpts);
       },
     }),
     [isDynamicMedia, nodes]

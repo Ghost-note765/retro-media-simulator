@@ -18,13 +18,23 @@ import jpegMpegFrag from '../shaders/signal/jpeg_mpeg_artifact.frag?raw';
 import quantizeDitherFrag from '../shaders/pixel/quantize_dither.frag?raw';
 import opticsTokakoFrag from '../shaders/optics/optics_tokako.frag?raw';
 import opticsAnimeGlowFrag from '../shaders/optics/optics_anime_glow.frag?raw';
+import opticsFilmHalationFrag from '../shaders/optics/optics_film_halation.frag?raw';
 import displayCrtLottesFrag from '../shaders/display/display_crt_lottes.frag?raw';
+import displayCrtNewpixieFrag from '../shaders/display/display_crt_newpixie.frag?raw';
 import displayLcdRgbFrag from '../shaders/display/display_lcd_rgb.frag?raw';
 import displayLcd3xFrag from '../shaders/display/display_lcd3x.frag?raw';
 import displayGbaLcdFrag from '../shaders/display/display_gba_lcd.frag?raw';
+import displayGbcLcdFrag from '../shaders/display/display_gbc_lcd.frag?raw';
+import displayTftHandheldFrag from '../shaders/display/display_tft_handheld.frag?raw';
 import displayDmgGbFrag from '../shaders/display/display_dmg_gb.frag?raw';
+import displayGbCameraFrag from '../shaders/display/display_gb_camera.frag?raw';
 import gradeColorMatrixFrag from '../shaders/color/grade_color_matrix.frag?raw';
 import glitchRgbSplitFrag from '../shaders/signal/glitch_rgb_split.frag?raw';
+import signalVhsTapeFrag from '../shaders/signal/signal_vhs_tape.frag?raw';
+import signalPalTvFrag from '../shaders/signal/signal_pal_tv.frag?raw';
+import cameraCctvFrag from '../shaders/camera/camera_cctv.frag?raw';
+import printOffsetFrag from '../shaders/print/print_offset.frag?raw';
+import printRisographFrag from '../shaders/print/print_risograph.frag?raw';
 import temporalVideoFrag from '../shaders/temporal/temporal_video.frag?raw';
 
 function clampDim(val: number, maxDim: number): number {
@@ -114,6 +124,26 @@ export const SHADER_DEFINITIONS: ShaderDefinition[] = [
       { key: 'atmosphere', label: '清冷空气感混合', type: 'float', group: 'advanced', defaultValue: 0.22, min: 0.0, max: 0.6, step: 0.02 },
       { key: 'filmGrain', label: '轻量胶片颗粒', type: 'float', group: 'advanced', defaultValue: 0.12, min: 0.0, max: 0.35, step: 0.01 },
       { key: 'animated', label: '动态胶片颗粒', type: 'bool', group: 'dynamic', isGroupToggle: true, defaultValue: false },
+    ],
+  },
+  {
+    shaderId: 'optics_film_halation',
+    label: '胶片红晕冲扫（Halation）',
+    stage: 'optics',
+    era: 'late_90s',
+    yearLabel: '2002',
+    description: '35mm 电影卷/傻瓜机冲扫：强高光边缘红色底层反光晕散、中性阴影微抬与银盐颗粒（零强制泛黄）',
+    defaultSampling: 'linear',
+    isAnimated: (params) => Boolean(params.animated),
+    fragmentSource: opticsFilmHalationFrag,
+    params: [
+      { key: 'halationStrength', label: '红晕光晕强度', type: 'float', group: 'basic', defaultValue: 0.78, min: 0.0, max: 1.5, step: 0.04 },
+      { key: 'halationThreshold', label: '高光触发阈值', type: 'float', group: 'basic', defaultValue: 0.62, min: 0.45, max: 0.95, step: 0.02 },
+      { key: 'halationRadius', label: '底层散射半径', type: 'float', group: 'basic', defaultValue: 9.0, min: 2.0, max: 20.0, step: 0.5, unit: 'px' },
+      { key: 'shadowToe', label: '冲扫暗部底灰', type: 'float', group: 'advanced', defaultValue: 0.14, min: 0.0, max: 0.35, step: 0.02 },
+      { key: 'filmContrast', label: '光化学反差曲线', type: 'float', group: 'advanced', defaultValue: 1.08, min: 0.85, max: 1.35, step: 0.02 },
+      { key: 'silverGrain', label: '银盐颗粒感', type: 'float', group: 'basic', defaultValue: 0.18, min: 0.0, max: 0.45, step: 0.02 },
+      { key: 'animated', label: '动态电影胶片颗粒', type: 'bool', group: 'dynamic', isGroupToggle: true, defaultValue: false },
     ],
   },
   {
@@ -209,7 +239,7 @@ export const SHADER_DEFINITIONS: ShaderDefinition[] = [
     stage: 'spatial',
     era: 'late_90s',
     yearLabel: '1998',
-    description: 'RGB 位深量化、Web 216 / 16 色 VGA；支持 Bayer 4×4/8×8（实时 GPU）与 Floyd-Steinberg（导出级真误差扩散 CPU Worker）',
+    description: 'RGB 位深量化、Web 216 / 16 色 VGA / 1-bit 单色；支持 Bayer 4×4/8×8、PS1 硬件 4×4 抖动表，以及 Floyd-Steinberg / Atkinson（导出真 CPU 误差扩散）',
     defaultSampling: 'nearest',
     forceNearest: true,
     fragmentSource: quantizeDitherFrag,
@@ -221,9 +251,10 @@ export const SHADER_DEFINITIONS: ShaderDefinition[] = [
         group: 'basic',
         defaultValue: 'bitdepth',
         options: [
-          { value: 'bitdepth', label: 'RGB 每通道位深' },
-          { value: 'web216', label: 'Web 216 索引色（GIF 经典）' },
-          { value: 'vga16', label: '16 色 EGA/VGA' },
+          { value: 'bitdepth', label: 'RGB 每通道位深', intValue: 0 },
+          { value: 'web216', label: 'Web 216 索引色（GIF 经典）', intValue: 1 },
+          { value: 'vga16', label: '16 色 EGA/VGA', intValue: 2 },
+          { value: 'mono1bit', label: '1-bit 纯黑白（Mac / 传真机）', intValue: 3 },
         ],
       },
       {
@@ -245,10 +276,12 @@ export const SHADER_DEFINITIONS: ShaderDefinition[] = [
         group: 'basic',
         defaultValue: 'bayer4x4',
         options: [
-          { value: 'none', label: '无（纯色阶断层）' },
-          { value: 'bayer4x4', label: 'Bayer 4×4 有序抖动' },
-          { value: 'bayer8x8', label: 'Bayer 8×8 有序抖动' },
-          { value: 'floyd_steinberg', label: 'Floyd-Steinberg（预览近似 / 导出真 CPU 误差扩散）' },
+          { value: 'none', label: '无（纯色阶断层）', intValue: 0 },
+          { value: 'bayer4x4', label: 'Bayer 4×4 有序抖动', intValue: 1 },
+          { value: 'bayer8x8', label: 'Bayer 8×8 有序抖动', intValue: 2 },
+          { value: 'ps1_4x4', label: 'PS1 GPU 硬件有符号 4×4 抖动', intValue: 3 },
+          { value: 'floyd_steinberg', label: 'Floyd-Steinberg（导出真 CPU 误差扩散）', intValue: 2 },
+          { value: 'atkinson', label: 'Atkinson 6/8 抖动（导出真 CPU 误差扩散）', intValue: 4 },
         ],
       },
       { key: 'ditherStrength', label: '抖动强度', type: 'float', group: 'advanced', defaultValue: 0.85, min: 0, max: 1.5, step: 0.05 },
@@ -274,10 +307,11 @@ export const SHADER_DEFINITIONS: ShaderDefinition[] = [
         group: 'basic',
         defaultValue: 'ccd_2003',
         options: [
-          { value: 'neutral', label: '无（纯中性原色）' },
-          { value: 'ccd_2003', label: '2003 消费级 CCD（清冷通透）' },
-          { value: 'cmos_2006', label: '2006 翻盖手机 CMOS（暗部偏青）' },
-          { value: 'minidv_3ccd', label: 'MiniDV 3CCD（广电 Rec.601）' },
+          { value: 'neutral', label: '无（纯中性原色）', intValue: 0 },
+          { value: 'ccd_2003', label: '2003 消费级 CCD（清冷通透）', intValue: 1 },
+          { value: 'cmos_2006', label: '2006 翻盖手机 CMOS（暗部偏青）', intValue: 2 },
+          { value: 'minidv_3ccd', label: 'MiniDV 3CCD（广电 Rec.601）', intValue: 3 },
+          { value: 'webcam_1999', label: '1999 USB 1.1 摄像头 CMOS（暗部偏紫高光死白）', intValue: 4 },
         ],
       },
       { key: 'lumaNoise', label: '亮度噪点', type: 'float', group: 'basic', defaultValue: 0.14, min: 0, max: 0.6, step: 0.01 },
@@ -307,6 +341,163 @@ export const SHADER_DEFINITIONS: ShaderDefinition[] = [
       { key: 'chromaPhase', label: 'NTSC 色相相位漂移', type: 'float', group: 'advanced', defaultValue: 0.0, min: -1.0, max: 1.0, step: 0.05 },
       { key: 'signalNoise', label: '复合信号雪花条纹', type: 'float', group: 'advanced', defaultValue: 0.12, min: 0.0, max: 0.4, step: 0.02 },
       { key: 'animated', label: '动态副载波相位', type: 'bool', group: 'dynamic', isGroupToggle: true, defaultValue: false },
+    ],
+  },
+  {
+    shaderId: 'signal_vhs_tape',
+    label: 'VHS 磁带录像机信号',
+    stage: 'sensor',
+    era: 'early_90s',
+    yearLabel: '1994',
+    description: '超窄色度带宽横向涂抹、VCR 锐化过冲振铃、行同步微抖、底部磁头切换噪点带与磁粉掉帧雪花',
+    defaultSampling: 'linear',
+    isAnimated: (params) => Boolean(params.animated),
+    fragmentSource: signalVhsTapeFrag,
+    params: [
+      { key: 'chromaSmear', label: 'VHS 色度横向拖尾', type: 'float', group: 'basic', defaultValue: 0.92, min: 0.0, max: 1.5, step: 0.05 },
+      { key: 'trackingJitter', label: '走带行同步抖动', type: 'float', group: 'basic', defaultValue: 0.55, min: 0.0, max: 1.5, step: 0.05 },
+      { key: 'headSwitch', label: '底部磁头切换噪点带', type: 'float', group: 'basic', defaultValue: 0.65, min: 0.0, max: 1.0, step: 0.05 },
+      { key: 'dropouts', label: '磁粉掉帧横纹', type: 'float', group: 'advanced', defaultValue: 0.35, min: 0.0, max: 1.0, step: 0.05 },
+      { key: 'sharpRing', label: 'VCR 轮廓锐化白边', type: 'float', group: 'advanced', defaultValue: 0.52, min: 0.0, max: 1.2, step: 0.05 },
+      { key: 'tapeWear', label: '磁带磨损底噪', type: 'float', group: 'basic', defaultValue: 0.34, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'animated', label: '动态磁带播放抖动', type: 'bool', group: 'dynamic', isGroupToggle: true, defaultValue: false },
+    ],
+  },
+  {
+    shaderId: 'signal_pal_tv',
+    label: 'PAL 欧版电视信号',
+    stage: 'sensor',
+    era: 'early_90s',
+    yearLabel: '1995',
+    description: '50Hz PAL Rec.601 YUV 逐行倒相色度延迟线均值混合、Hanover Bars 细条纹与 4.43MHz 串色',
+    defaultSampling: 'linear',
+    isAnimated: (params) => Boolean(params.animated),
+    fragmentSource: signalPalTvFrag,
+    params: [
+      { key: 'chromaLimit', label: 'PAL 色度带宽压缩', type: 'float', group: 'basic', defaultValue: 0.72, min: 0.0, max: 1.5, step: 0.05 },
+      { key: 'delayBlend', label: '延迟线逐行均值', type: 'float', group: 'advanced', defaultValue: 0.78, min: 0.0, max: 1.0, step: 0.05 },
+      { key: 'hanoverBars', label: 'Hanover Bars 交替纹', type: 'float', group: 'basic', defaultValue: 0.42, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'phaseError', label: '副载波 V 相位误差', type: 'float', group: 'advanced', defaultValue: 0.16, min: -0.6, max: 0.6, step: 0.02 },
+      { key: 'crossColor', label: '亮色串扰微闪', type: 'float', group: 'basic', defaultValue: 0.36, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'signalNoise', label: 'RF 射频雪花', type: 'float', group: 'advanced', defaultValue: 0.10, min: 0.0, max: 0.35, step: 0.02 },
+      { key: 'animated', label: '50Hz 动态交替相位', type: 'bool', group: 'dynamic', isGroupToggle: true, defaultValue: false },
+    ],
+  },
+  {
+    shaderId: 'camera_cctv',
+    label: 'CCTV 监控 / 红外夜视',
+    stage: 'sensor',
+    era: 'late_90s',
+    yearLabel: '2001',
+    description: '低信噪比隔行黑白/红外绿夜视 CCD、强边缘过冲锐化、轻微广角桶形畸变与电源交流干扰滚动带',
+    defaultSampling: 'linear',
+    isAnimated: (params) => Boolean(params.animated),
+    fragmentSource: cameraCctvFrag,
+    params: [
+      {
+        key: 'cctvMode',
+        label: '监控成像模式',
+        type: 'enum',
+        group: 'basic',
+        defaultValue: 'bw_ccd',
+        options: [
+          { value: 'bw_ccd', label: '黑白模拟监控 CCD', intValue: 0 },
+          { value: 'ir_green', label: '红外绿荧光夜视', intValue: 1 },
+          { value: 'low_color', label: '褪色低饱和彩色监控', intValue: 2 },
+        ],
+      },
+      { key: 'lensDistort', label: '广角镜头桶形畸变', type: 'float', group: 'basic', defaultValue: 0.38, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'noiseGain', label: '高增益暗部雪花', type: 'float', group: 'basic', defaultValue: 0.45, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'edgeOvershoot', label: '模拟边缘过冲白边', type: 'float', group: 'advanced', defaultValue: 0.72, min: 0.0, max: 1.5, step: 0.05 },
+      { key: 'scanlineInterlace', label: '隔行监控扫描线', type: 'float', group: 'advanced', defaultValue: 0.55, min: 0.0, max: 1.0, step: 0.05 },
+      { key: 'humBar', label: 'AC 交流滚动干扰带', type: 'float', group: 'basic', defaultValue: 0.32, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'animated', label: '实时监控雪花与滚带', type: 'bool', group: 'dynamic', isGroupToggle: true, defaultValue: false },
+    ],
+  },
+  {
+    shaderId: 'print_offset',
+    label: '杂志胶印印刷引擎（无大波点）',
+    stage: 'sensor',
+    era: 'late_90s',
+    yearLabel: '1997',
+    description: '物理 CMYK 油墨色域压缩、网点扩大、四色套印微偏、纸纤维毛细吸墨与平板扫图微肌理（支持铜版/扫图/粗纸/凹版）',
+    defaultSampling: 'linear',
+    fragmentSource: printOffsetFrag,
+    params: [
+      {
+        key: 'paperStock',
+        label: '印刷工艺 / 纸种',
+        type: 'enum',
+        group: 'basic',
+        defaultValue: 'coated_gloss',
+        options: [
+          { value: 'coated_gloss', label: '铜版画报胶印（1997）', intValue: 0 },
+          { value: 'flatbed_scan', label: '杂志平板扫图（2001）', intValue: 1 },
+          { value: 'uncoated_pulp', label: '粗纸周刊 / 道林纸（1996）', intValue: 2 },
+          { value: 'photogravure', label: '凹版写真画册（1995）', intValue: 3 },
+        ],
+      },
+      {
+        key: 'paperTone',
+        label: '纸张基材底色',
+        type: 'enum',
+        group: 'basic',
+        defaultValue: 'neutral_white',
+        options: [
+          { value: 'neutral_white', label: '中性铜版白（无泛黄）', intValue: 0 },
+          { value: 'cool_newsprint', label: '冷灰新闻纸 / 再生浆', intValue: 1 },
+          { value: 'warm_daolin', label: '微暖米白道林纸', intValue: 2 },
+        ],
+      },
+      { key: 'inkGamut', label: 'CMYK 油墨色域压制', type: 'float', group: 'basic', defaultValue: 0.85, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'dotGain', label: '中间调油墨厚重（Dot Gain）', type: 'float', group: 'basic', defaultValue: 0.38, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'plateShift', label: 'CMYK 四色套印微偏', type: 'float', group: 'basic', defaultValue: 0.65, min: 0.0, max: 2.5, step: 0.05, unit: 'px' },
+      { key: 'blackFloor', label: '暗部炭黑上限（TAC）', type: 'float', group: 'advanced', defaultValue: 0.14, min: 0.0, max: 0.30, step: 0.01 },
+      { key: 'paperFiber', label: '纸面纤维与调频微粒', type: 'float', group: 'basic', defaultValue: 0.32, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'inkBleed', label: '纤维毛细吸墨微渗', type: 'float', group: 'advanced', defaultValue: 0.15, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'scanSharpen', label: '扫图锐度 / 去网微肌理', type: 'float', group: 'advanced', defaultValue: 0.20, min: 0.0, max: 1.2, step: 0.05 },
+    ],
+  },
+  {
+    shaderId: 'print_risograph',
+    label: 'Riso 孔版专色印刷',
+    stage: 'sensor',
+    era: 'late_90s',
+    yearLabel: '1998',
+    description: '日本 RISO 独立志大豆专色油墨叠印：2–3 色实体油墨正片叠底、滚筒套印错位与疏松多孔油墨颗粒',
+    defaultSampling: 'linear',
+    fragmentSource: printRisographFrag,
+    params: [
+      {
+        key: 'inkSet',
+        label: '专色油墨组合',
+        type: 'enum',
+        group: 'basic',
+        defaultValue: 'black_pink_blue',
+        options: [
+          { value: 'black_pink_blue', label: '炭黑 + 荧光粉 + 普鲁士蓝', intValue: 0 },
+          { value: 'black_red_teal', label: '炭黑 + 朱红 + 鸭青', intValue: 1 },
+          { value: 'blue_yellow_red', label: '联邦蓝 + 向日葵黄 + 亮红', intValue: 2 },
+          { value: 'indigo_coral', label: '双色：靛蓝 + 珊瑚橙', intValue: 3 },
+          { value: 'green_burgundy', label: '双色：猎人绿 + 酒红', intValue: 4 },
+        ],
+      },
+      {
+        key: 'paperTone',
+        label: '纸基色泽',
+        type: 'enum',
+        group: 'advanced',
+        defaultValue: 'neutral_white',
+        options: [
+          { value: 'neutral_white', label: '中性白纸', intValue: 0 },
+          { value: 'warm_zine', label: '米白独立志纸', intValue: 1 },
+          { value: 'cool_gray', label: '冷灰再生纸', intValue: 2 },
+        ],
+      },
+      { key: 'drumShift', label: '滚筒套印错位', type: 'float', group: 'basic', defaultValue: 1.45, min: 0.0, max: 3.5, step: 0.1, unit: 'px' },
+      { key: 'inkGrain', label: '大豆油墨多孔颗粒', type: 'float', group: 'basic', defaultValue: 0.56, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'inkDensity', label: '油墨压力浓度', type: 'float', group: 'basic', defaultValue: 1.04, min: 0.6, max: 1.4, step: 0.04 },
+      { key: 'paperTexture', label: '粗纸纤维肌理', type: 'float', group: 'advanced', defaultValue: 0.42, min: 0.0, max: 1.0, step: 0.04 },
     ],
   },
 
@@ -793,6 +984,121 @@ export const SHADER_DEFINITIONS: ShaderDefinition[] = [
       { key: 'dither', label: 'Bayer 4×4 抖动', type: 'bool', group: 'basic', defaultValue: true },
     ],
   },
+  {
+    shaderId: 'display_gbc_lcd',
+    label: 'GBC 实机反射彩屏',
+    stage: 'display',
+    era: 'late_90s',
+    yearLabel: '1998',
+    description: '移植自 libretro gbc-color.slang（Public Domain）：Game Boy Color 无背光反射式彩屏色域矩阵与清晰像素点阵',
+    defaultSampling: 'nearest',
+    forceNearest: true,
+    resolveOutputSize: (inputW, inputH, sourceW, sourceH, params, maxDim) => {
+      const scale = Math.max(2, Math.min(6, Math.round(Number(params.outputScale ?? 4))));
+      return resolveDisplayExpansion(inputW, inputH, sourceW, sourceH, scale, maxDim);
+    },
+    fragmentSource: displayGbcLcdFrag,
+    params: [
+      { key: 'outputScale', label: '像素渲染倍率', type: 'int', group: 'advanced', defaultValue: 4, min: 2, max: 6, step: 1, unit: '×' },
+      { key: 'gamutMix', label: 'GBC 实机色域还原', type: 'float', group: 'basic', defaultValue: 0.92, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'displayGamma', label: '反射屏伽马曲线', type: 'float', group: 'advanced', defaultValue: 2.2, min: 1.6, max: 2.8, step: 0.05 },
+      { key: 'gridDarkness', label: '像素格栅暗度', type: 'float', group: 'basic', defaultValue: 0.24, min: 0.0, max: 0.6, step: 0.02 },
+      { key: 'subpixelTint', label: '子像素微条纹', type: 'float', group: 'advanced', defaultValue: 0.25, min: 0.0, max: 0.5, step: 0.02 },
+      { key: 'reflectiveLift', label: '偏振片环境底反光', type: 'float', group: 'advanced', defaultValue: 0.05, min: 0.0, max: 0.12, step: 0.01 },
+    ],
+  },
+  {
+    shaderId: 'display_crt_newpixie',
+    label: 'NewPixie 家用老彩电',
+    stage: 'display',
+    era: 'early_90s',
+    yearLabel: '1993',
+    description: '参考 Mattias Gustavsson newpixie-crt（Public Domain/MIT）：柔和球面电视管、荧光余晖晕光与卧室 RF 彩电氛围',
+    defaultSampling: 'linear',
+    isAnimated: (params) => Boolean(params.animated),
+    resolveOutputSize: (inputW, inputH, sourceW, sourceH, _params, maxDim) =>
+      resolveDisplayExpansion(inputW, inputH, sourceW, sourceH, 3, maxDim),
+    fragmentSource: displayCrtNewpixieFrag,
+    params: [
+      { key: 'curvature', label: '球面显像管曲率', type: 'float', group: 'basic', defaultValue: 0.42, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'scanlineSoft', label: '家用柔和扫描线', type: 'float', group: 'basic', defaultValue: 0.52, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'bloomHalo', label: '荧光余晖辉光', type: 'float', group: 'basic', defaultValue: 0.56, min: 0.0, max: 1.2, step: 0.04 },
+      { key: 'vignette', label: '电视玻璃暗角边', type: 'float', group: 'basic', defaultValue: 0.48, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'rfSoftness', label: 'RF 水平柔化与收敛偏', type: 'float', group: 'advanced', defaultValue: 0.36, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'rfNoise', label: '老彩电调谐雪花', type: 'float', group: 'advanced', defaultValue: 0.12, min: 0.0, max: 0.35, step: 0.02 },
+      { key: 'animated', label: '动态射频微噪与交流纹', type: 'bool', group: 'dynamic', isGroupToggle: true, defaultValue: false },
+    ],
+  },
+  {
+    shaderId: 'display_tft_handheld',
+    label: 'NDS / PSP 背光点阵屏',
+    stage: 'display',
+    era: 'mid_2000s',
+    yearLabel: '2005',
+    description: '参考 MIT perfect-retroshaders 细格栅模型：2005 年代背光掌机/老笔记本细密高对比 TFT 子像素点阵',
+    defaultSampling: 'nearest',
+    forceNearest: true,
+    resolveOutputSize: (inputW, inputH, sourceW, sourceH, params, maxDim) => {
+      const scale = Math.max(2, Math.min(5, Math.round(Number(params.outputScale ?? 3))));
+      return resolveDisplayExpansion(inputW, inputH, sourceW, sourceH, scale, maxDim);
+    },
+    fragmentSource: displayTftHandheldFrag,
+    params: [
+      {
+        key: 'panelProfile',
+        label: '背光面板型号',
+        type: 'enum',
+        group: 'basic',
+        defaultValue: 'psp_1000',
+        options: [
+          { value: 'nds_lite', label: 'NDS Lite 清冷背光 TFT（2006）', intValue: 0 },
+          { value: 'psp_1000', label: 'PSP-1000 鲜艳高亮 ASV 屏（2005）', intValue: 1 },
+          { value: 'laptop_tn', label: '2003 笔记本 6-bit TN 屏', intValue: 2 },
+        ],
+      },
+      { key: 'outputScale', label: '像素渲染倍率', type: 'int', group: 'advanced', defaultValue: 3, min: 2, max: 5, step: 1, unit: '×' },
+      { key: 'gridStrength', label: '细密黑矩阵格栅', type: 'float', group: 'basic', defaultValue: 0.34, min: 0.0, max: 0.65, step: 0.02 },
+      { key: 'subpixelMix', label: 'RGB 子像素条纹', type: 'float', group: 'basic', defaultValue: 0.28, min: 0.0, max: 0.65, step: 0.02 },
+      { key: 'backlightBoost', label: '背光亮度补偿', type: 'float', group: 'advanced', defaultValue: 1.06, min: 0.85, max: 1.25, step: 0.02 },
+      { key: 'responseContrast', label: '背光对比度', type: 'float', group: 'advanced', defaultValue: 1.04, min: 0.8, max: 1.3, step: 0.02 },
+    ],
+  },
+  {
+    shaderId: 'display_gb_camera',
+    label: 'Game Boy Camera 像素相机',
+    stage: 'display',
+    era: 'late_90s',
+    yearLabel: '1998',
+    description: '1998 年三菱 M64282FP 128×112 传感器：硬件 2D 边缘增强、4 阶有序抖动矩阵与可选打印/绿屏配色',
+    defaultSampling: 'nearest',
+    forceNearest: true,
+    resolveOutputSize: (inputW, inputH, sourceW, sourceH, params, maxDim) => {
+      const scale = Math.max(2, Math.min(6, Math.round(Number(params.outputScale ?? 4))));
+      return resolveDisplayExpansion(inputW, inputH, sourceW, sourceH, scale, maxDim);
+    },
+    fragmentSource: displayGbCameraFrag,
+    params: [
+      {
+        key: 'palette',
+        label: '输出配色方案',
+        type: 'enum',
+        group: 'basic',
+        defaultValue: 'mono_gray',
+        options: [
+          { value: 'mono_gray', label: '经典四阶黑白灰（GB 相机原图）', intValue: 0 },
+          { value: 'dmg_olive', label: 'DMG 橄榄绿屏幕', intValue: 1 },
+          { value: 'pocket_silver', label: 'GB Pocket 银灰绿', intValue: 2 },
+          { value: 'thermal_blue', label: 'GB Printer 蓝墨热敏纸', intValue: 3 },
+        ],
+      },
+      { key: 'outputScale', label: '像素点阵倍率', type: 'int', group: 'advanced', defaultValue: 4, min: 2, max: 6, step: 1, unit: '×' },
+      { key: 'exposure', label: '快门曝光补偿', type: 'float', group: 'basic', defaultValue: 0.0, min: -0.5, max: 0.5, step: 0.02 },
+      { key: 'contrast', label: '硬朗反差', type: 'float', group: 'basic', defaultValue: 1.22, min: 0.7, max: 2.0, step: 0.05 },
+      { key: 'edgeBoost', label: 'M64282FP 硬件轮廓增强', type: 'float', group: 'basic', defaultValue: 0.55, min: 0.0, max: 1.5, step: 0.05 },
+      { key: 'ditherAmount', label: '4×4 有序抖动强度', type: 'float', group: 'advanced', defaultValue: 0.92, min: 0.0, max: 1.2, step: 0.04 },
+      { key: 'gridDarkness', label: '点阵间隙暗度', type: 'float', group: 'advanced', defaultValue: 0.18, min: 0.0, max: 0.45, step: 0.02 },
+    ],
+  },
 ];
 
 export const BUILTIN_SHADER_IDS: ReadonlySet<string> = new Set(
@@ -1199,10 +1505,10 @@ export function getDefaultParams(shaderId: string): Record<string, ParamValue> {
 // Note: floyd_steinberg previews as bayer8x8 (2) on GPU at 60fps, and executes real CPU error diffusion via CpuPassWorker
 const ENUM_INT_MAPS: Record<string, Record<string, number>> = {
   filterMode: { nearest: 0, linear: 1, sharp_bilinear: 2 },
-  colorProfile: { neutral: 0, ccd_2003: 1, cmos_2006: 2, minidv_3ccd: 3 },
+  colorProfile: { neutral: 0, ccd_2003: 1, cmos_2006: 2, minidv_3ccd: 3, webcam_1999: 4 },
   chromaMode: { '444': 0, '420': 1, '411': 2 },
-  colorMode: { bitdepth: 0, web216: 1, vga16: 2 },
-  ditherMode: { none: 0, bayer4x4: 1, bayer8x8: 2, floyd_steinberg: 2 },
+  colorMode: { bitdepth: 0, web216: 1, vga16: 2, mono1bit: 3 },
+  ditherMode: { none: 0, bayer4x4: 1, bayer8x8: 2, floyd_steinberg: 2, ps1_4x4: 3, atkinson: 4 },
   colorCard: { none: 0, neon_cyan: 1, crimson_dusk: 2, cyber_purple: 3, retro_amber: 4, bw_cinema: 5 },
   gridStyle: { classic: 0, crisp: 1 },
   mode: {

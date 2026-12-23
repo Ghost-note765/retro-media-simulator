@@ -24,7 +24,7 @@ export interface FilterNodeConfig {
   params: Record<string, ParamValue>;
 }
 
-export type PresetCategory = 'display' | 'camera' | 'degradation' | 'special' | 'custom';
+export type PresetCategory = 'display' | 'camera' | 'degradation' | 'print' | 'special' | 'custom';
 
 export interface PresetConfig {
   presetId: string;
@@ -141,6 +141,7 @@ export const CATEGORY_LABELS: Record<PresetCategory, string> = {
   display: '显示设备',
   camera: '拍摄设备',
   degradation: '画质劣化',
+  print: '印刷纸媒',
   special: '特殊效果',
   custom: '自定义',
 };

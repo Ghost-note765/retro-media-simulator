@@ -5,6 +5,7 @@ export interface MediaInfo {
   kind: MediaKind;
   width: number;
   height: number;
+  fileBytes?: number;
   durationSec?: number;
   frameCount?: number;
   isBuiltInSample: boolean;
@@ -22,12 +23,21 @@ export type ResolvedLayout = 'mobile-portrait' | 'mobile-landscape' | 'tablet' |
 
 export type ExportFormat = 'png' | 'jpeg' | 'gif' | 'video';
 
+export type ExportResizeSampling = 'auto' | 'nearest' | 'linear';
+
+export interface ExportResizeOptions {
+  maxLongEdge?: number;
+  resizeSampling?: ExportResizeSampling;
+}
+
 export interface ExportOptions {
   format: ExportFormat;
   quality: number; // 0.1 - 1.0 for jpeg
-  scale: 1 | 2 | 3 | 4; // integer nearest upscale on export
+  scale: number; // 0.25..4.0 export scale (downscale or integer upscale)
+  maxLongEdge?: number; // optional custom long-edge target in px (aspect-locked)
+  resizeSampling: ExportResizeSampling;
   filename: string;
-  useCpuPrecisionPass: boolean; // run true Floyd-Steinberg & true multi-pass JPEG in CpuPassWorker
+  useCpuPrecisionPass: boolean; // run true Floyd-Steinberg / Atkinson / true multi-pass JPEG in CpuPassWorker
   gifFps: number; // e.g. 8, 10, 12, 15
   gifDither: boolean;
   videoContainerFps: 24 | 30;
