@@ -1,5 +1,13 @@
+import { Capacitor } from '@capacitor/core';
 import React, { useEffect, useMemo, useState } from 'react';
 import { extractCpuExportTasks } from '../engine/CpuPassClient';
+import {
+  clearDefaultExportDirectory,
+  isDesktopDirectoryPickerSupported,
+  loadDefaultExportDirectory,
+  pickDefaultExportDirectory,
+  type SavedExportDirectory,
+} from '../engine/DesktopSaveFolder';
 import {
   computeTargetVideoBitrate,
   exportAnimatedGif,
@@ -49,6 +57,7 @@ const FORMAT_CARDS: { id: ExportFormat; title: string; sub: string }[] = [
 
 const SCALE_PRESETS: number[] = [0.25, 0.5, 0.75, 1, 2, 3, 4];
 const LONG_EDGE_QUICK: number[] = [320, 640, 1080];
+const LS_ALSO_SHARE_KEY = 'retro_media_sim_mobile_also_share_v1';
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '—';
@@ -94,6 +103,55 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
     label: string;
     detail?: string;
   }>({ loading: false, label: '等待测算…' });
+
+  const isNativeAndroid = Capacitor.isNativePlatform();
+  const dirPickerSupported = useMemo(() => isDesktopDirectoryPickerSupported(), []);
+  const [desktopDir, setDesktopDir] = useState<SavedExportDirectory | null>(null);
+  const [alsoShareAfterSave, setAlsoShareAfterSave] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(LS_ALSO_SHARE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    if (!dirPickerSupported) return;
+    let alive = true;
+    void loadDefaultExportDirectory().then((saved) => {
+      if (alive) setDesktopDir(saved);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [dirPickerSupported]);
+
+  const handleToggleAlsoShare = (checked: boolean) => {
+    setAlsoShareAfterSave(checked);
+    try {
+      localStorage.setItem(LS_ALSO_SHARE_KEY, checked ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handlePickDesktopDir = async () => {
+    try {
+      const picked = await pickDefaultExportDirectory();
+      if (picked) {
+        setDesktopDir(picked);
+        setResultMsg(`已将默认保存位置设为文件夹「${picked.name}」`);
+      }
+    } catch (err) {
+      setResultMsg(`设置目录失败: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleClearDesktopDir = async () => {
+    await clearDefaultExportDirectory();
+    setDesktopDir(null);
+    setResultMsg('已恢复为浏览器默认下载目录');
+  };
 
   useEffect(() => {
     if (open || inline) {
@@ -281,6 +339,9 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
       gifDither,
       videoContainerFps,
       clipDurationSec,
+      saveToGallery: true,
+      alsoShareAfterSave,
+      desktopDirectoryHandle: desktopDir?.handle,
     };
 
     try {
@@ -288,25 +349,28 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         const rendered = onRequestImageData(scale, resizeOpts);
         if (!rendered) throw new Error('画布尚未就绪，无法导出。');
         const res = await exportStaticImage(rendered.imageData, nodes, opts);
-        const cpuNote = res.cpuPasses > 0 ? `（含 ${res.cpuPasses} 项 CPU 精确通道）` : '';
+        const cpuNote = res.cpuPasses > 0 ? `，含 ${res.cpuPasses} 项 CPU 精确通道` : '';
+        const fbNote = res.fallbackNote ? `（${res.fallbackNote}）` : '';
         setResultMsg(
-          `已导出 ${res.filename}（${res.width}×${res.height}，${formatBytes(res.bytes)}）${cpuNote}`
+          `已保存至${res.locationLabel}：${res.filename}（${res.width}×${res.height}，${formatBytes(res.bytes)}${cpuNote}）${fbNote}`
         );
       } else if (format === 'gif') {
         onResetTemporal();
         const res = await exportAnimatedGif(onSampleFrameAt, nodes, opts, (ratio, label) =>
           setProgress({ ratio, label })
         );
+        const fbNote = res.fallbackNote ? `（${res.fallbackNote}）` : '';
         setResultMsg(
-          `已导出动图 ${res.filename}（${res.width}×${res.height}，${res.frameCount} 帧，${formatBytes(res.bytes)}）`
+          `已保存动图至${res.locationLabel}：${res.filename}（${res.width}×${res.height}，${res.frameCount} 帧，${formatBytes(res.bytes)}）${fbNote}`
         );
       } else {
         onResetTemporal();
         const res = await exportRenderedVideo(onSampleFrameAt, nodes, opts, (ratio, label) =>
           setProgress({ ratio, label })
         );
+        const fbNote = res.fallbackNote ? `（${res.fallbackNote}）` : '';
         setResultMsg(
-          `已导出视频 ${res.filename}（${res.width}×${res.height}，${res.frameCount} 帧 @ ${videoContainerFps}fps，${formatBytes(res.bytes)}）`
+          `已保存视频至${res.locationLabel}：${res.filename}（${res.width}×${res.height}，${res.frameCount} 帧 @ ${videoContainerFps}fps，${formatBytes(res.bytes)}）${fbNote}`
         );
       }
     } catch (err) {
@@ -542,6 +606,54 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
             <span className="switch-track" />
           </label>
         </label>
+
+        {/* Save Destination: Android native Gallery default vs Desktop customizable default folder */}
+        {isNativeAndroid ? (
+          <div className="export-field export-dest-box">
+            <div className="export-dest-row">
+              <span className="export-dest-label">默认保存位置</span>
+              <span className="export-dest-pill mono-val">
+                系统相册 / {format === 'video' ? 'Movies' : 'Pictures'}/RetroMediaSim
+              </span>
+            </div>
+            <label className="param-row bool-row export-dest-toggle">
+              <span className="param-label">存入相册后同时弹出系统分享</span>
+              <label className="switch-wrap">
+                <input
+                  type="checkbox"
+                  checked={alsoShareAfterSave}
+                  onChange={(e) => handleToggleAlsoShare(e.target.checked)}
+                />
+                <span className="switch-track" />
+              </label>
+            </label>
+          </div>
+        ) : (
+          <div className="export-field export-dest-box">
+            <div className="export-dest-row">
+              <span className="export-dest-label">默认保存位置</span>
+              <span className="export-dest-pill mono-val" title={desktopDir?.name || '浏览器默认下载目录'}>
+                {desktopDir ? `📁 ${desktopDir.name}` : '浏览器默认下载目录'}
+              </span>
+            </div>
+            {dirPickerSupported ? (
+              <div className="export-dest-actions">
+                <button type="button" className="mini-btn accent-outline" onClick={() => void handlePickDesktopDir()}>
+                  {desktopDir ? '更换默认文件夹' : '设置默认文件夹'}
+                </button>
+                {desktopDir && (
+                  <button type="button" className="mini-btn" onClick={() => void handleClearDesktopDir()}>
+                    恢复默认
+                  </button>
+                )}
+              </div>
+            ) : (
+              <span className="export-dest-hint">
+                当前浏览器暂不支持自定义默认目录（Chrome / Edge 桌面端支持），将保存至默认下载目录。
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Live Resolution + File-Size Preview Card */}
         <div className="export-summary export-summary-card">

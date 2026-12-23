@@ -1,11 +1,33 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import type { ExportOptions, ExportResizeOptions } from '../types/media';
 import type { FilterNodeConfig } from '../types/pipeline';
 import { extractCpuExportTasks, runCpuPassTasks } from './CpuPassClient';
+import {
+  writeBlobToSavedDirectory,
+  type FsDirectoryHandle,
+} from './DesktopSaveFolder';
 import { encodeAnimatedGif, type GifEncodeFrame } from './GifEncoder';
 import { getRegisteredCpuPasses } from './ShaderRegistry';
+
+interface MediaGalleryPlugin {
+  saveToGallery(options: {
+    fileUri: string;
+    filename: string;
+    mimeType: string;
+    album?: string;
+  }): Promise<{ uri: string; album: string; filename: string }>;
+}
+
+const MediaGallery = registerPlugin<MediaGalleryPlugin>('MediaGallery');
+
+export interface SaveBlobResult {
+  method: 'gallery' | 'capacitor_share' | 'desktop_dir' | 'share' | 'download';
+  locationLabel: string;
+  savedFilename: string;
+  fallbackNote?: string;
+}
 
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -19,45 +41,129 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+export interface SaveBlobOptions {
+  preferShare?: boolean;
+  saveToGallery?: boolean;
+  alsoShareAfterSave?: boolean;
+  desktopDirectoryHandle?: unknown;
+}
+
+function guessMimeFromFilename(filename: string, fallbackType: string): string {
+  if (fallbackType) return fallbackType;
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.gif')) return 'image/gif';
+  if (lower.endsWith('.mp4')) return 'video/mp4';
+  if (lower.endsWith('.webm')) return 'video/webm';
+  return 'image/png';
+}
+
 /**
- * Unified cross-platform blob saver (P0 #3):
- * 1. Capacitor native shell -> Filesystem.writeFile(Directory.Cache) + native Share sheet (Android/iOS)
- * 2. Optional Web Share Level 2 on touch mobile browsers (when preferShare is true)
- * 3. Standard browser a.download
+ * Unified cross-platform blob saver:
+ * 1. Capacitor native Android APK -> Writes temp cache file, then commits directly into Android MediaStore
+ *    Gallery (Pictures/RetroMediaSim or Movies/RetroMediaSim) by default, with optional Share sheet & safe fallback.
+ * 2. Desktop browser with user-configured default folder -> File System Access API direct write (with unique filename).
+ * 3. Standard browser a.download (default Downloads folder).
  */
 export async function saveBlob(
   blob: Blob,
   filename: string,
-  preferShare = false
-): Promise<'capacitor' | 'share' | 'download'> {
+  options: SaveBlobOptions = {}
+): Promise<SaveBlobResult> {
+  const mimeType = guessMimeFromFilename(filename, blob.type);
+
   if (Capacitor.isNativePlatform()) {
+    const cacheName = `retro_exp_${Date.now()}_${filename.replace(/[\\/:*?"<>|]/g, '_')}`;
+    let writtenUri = '';
     try {
       const base64 = await blobToBase64(blob);
       const written = await Filesystem.writeFile({
-        path: filename,
+        path: cacheName,
         data: base64,
         directory: Directory.Cache,
       });
+      writtenUri = written.uri;
+
+      const wantGallery = options.saveToGallery !== false;
+      if (wantGallery) {
+        try {
+          const saved = await MediaGallery.saveToGallery({
+            fileUri: writtenUri,
+            filename,
+            mimeType,
+            album: 'RetroMediaSim',
+          });
+          if (options.alsoShareAfterSave) {
+            await Share.share({
+              title: saved.filename,
+              url: writtenUri,
+              dialogTitle: '分享导出影像',
+            });
+          } else {
+            void Filesystem.deleteFile({ path: cacheName, directory: Directory.Cache }).catch(() => {});
+          }
+          return {
+            method: 'gallery',
+            locationLabel: `系统相册 (${saved.album})`,
+            savedFilename: saved.filename,
+          };
+        } catch {
+          // Graceful fallback to Android native Share sheet if MediaStore insert fails
+          await Share.share({
+            title: filename,
+            url: writtenUri,
+            dialogTitle: '保存或分享导出影像',
+          });
+          return {
+            method: 'capacitor_share',
+            locationLabel: '系统分享',
+            savedFilename: filename,
+            fallbackNote: '相册直存受限，已改用系统分享',
+          };
+        }
+      }
+
       await Share.share({
         title: filename,
-        url: written.uri,
+        url: writtenUri,
         dialogTitle: '保存或分享导出影像',
       });
-      return 'capacitor';
+      return {
+        method: 'capacitor_share',
+        locationLabel: '系统分享',
+        savedFilename: filename,
+      };
     } catch {
-      // fall back to Web Share or download
+      // fall through to browser download
     }
   }
 
-  if (preferShare && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+  let fallbackNote: string | undefined;
+  const dirHandle = options.desktopDirectoryHandle as FsDirectoryHandle | undefined;
+  if (dirHandle && dirHandle.kind === 'directory') {
     try {
-      const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
+      const res = await writeBlobToSavedDirectory(dirHandle, filename, blob);
+      return {
+        method: 'desktop_dir',
+        locationLabel: `文件夹「${res.directoryName}」`,
+        savedFilename: res.savedFilename,
+      };
+    } catch (err) {
+      fallbackNote = `自定义目录写入未授权（${err instanceof Error ? err.message : '权限失效'}），已退回默认下载目录`;
+    }
+  }
+
+  if (options.preferShare && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      const file = new File([blob], filename, { type: mimeType });
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({ files: [file], title: filename });
-        return 'share';
+        return { method: 'share', locationLabel: '系统分享', savedFilename: filename };
       }
     } catch (err) {
-      if ((err as DOMException)?.name === 'AbortError') return 'share';
+      if ((err as DOMException)?.name === 'AbortError') {
+        return { method: 'share', locationLabel: '系统分享', savedFilename: filename };
+      }
     }
   }
 
@@ -69,11 +175,16 @@ export async function saveBlob(
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 2000);
-  return 'download';
+  return {
+    method: 'download',
+    locationLabel: '浏览器默认下载目录',
+    savedFilename: filename,
+    fallbackNote,
+  };
 }
 
 export function triggerBlobDownload(blob: Blob, filename: string): void {
-  void saveBlob(blob, filename, false);
+  void saveBlob(blob, filename);
 }
 
 export async function imageDataToBlob(
@@ -108,7 +219,16 @@ export async function exportStaticImage(
   rawImageData: ImageData,
   nodes: FilterNodeConfig[],
   options: ExportOptions
-): Promise<{ blob: Blob; filename: string; bytes: number; width: number; height: number; cpuPasses: number }> {
+): Promise<{
+  blob: Blob;
+  filename: string;
+  bytes: number;
+  width: number;
+  height: number;
+  cpuPasses: number;
+  locationLabel: string;
+  fallbackNote?: string;
+}> {
   let finalData = rawImageData;
   let cpuPasses = 0;
 
@@ -139,14 +259,20 @@ export async function exportStaticImage(
   const safeBase = (options.filename || 'retro-export').replace(/\.(png|jpe?g|gif|mp4|webm)$/i, '');
   const filename = `${safeBase}.${ext}`;
 
-  await saveBlob(blob, filename, false);
+  const saved = await saveBlob(blob, filename, {
+    saveToGallery: options.saveToGallery,
+    alsoShareAfterSave: options.alsoShareAfterSave,
+    desktopDirectoryHandle: options.desktopDirectoryHandle,
+  });
   return {
     blob,
-    filename,
+    filename: saved.savedFilename,
     bytes: blob.size,
     width: finalData.width,
     height: finalData.height,
     cpuPasses,
+    locationLabel: saved.locationLabel,
+    fallbackNote: saved.fallbackNote,
   };
 }
 
@@ -174,7 +300,16 @@ export async function exportAnimatedGif(
   nodes: FilterNodeConfig[],
   options: ExportOptions,
   onProgress?: (ratio: number, label: string) => void
-): Promise<{ blob: Blob; filename: string; bytes: number; width: number; height: number; frameCount: number }> {
+): Promise<{
+  blob: Blob;
+  filename: string;
+  bytes: number;
+  width: number;
+  height: number;
+  frameCount: number;
+  locationLabel: string;
+  fallbackNote?: string;
+}> {
   const fps = Math.max(4, Math.min(20, Math.round(options.gifFps || 12)));
   const duration = Math.max(0.5, Math.min(12, options.clipDurationSec || 2.5));
   const totalFrames = Math.max(2, Math.round(duration * fps));
@@ -210,16 +345,22 @@ export async function exportAnimatedGif(
   const blob = encodeAnimatedGif(frames, width, height, options.gifDither);
   const safeBase = (options.filename || 'retro-export').replace(/\.(png|jpe?g|gif|mp4|webm)$/i, '');
   const filename = `${safeBase}.gif`;
-  await saveBlob(blob, filename, false);
+  const saved = await saveBlob(blob, filename, {
+    saveToGallery: options.saveToGallery,
+    alsoShareAfterSave: options.alsoShareAfterSave,
+    desktopDirectoryHandle: options.desktopDirectoryHandle,
+  });
   onProgress?.(1, '完成');
 
   return {
     blob,
-    filename,
+    filename: saved.savedFilename,
     bytes: blob.size,
     width,
     height,
     frameCount: frames.length,
+    locationLabel: saved.locationLabel,
+    fallbackNote: saved.fallbackNote,
   };
 }
 
@@ -249,7 +390,16 @@ export async function exportRenderedVideo(
   nodes: FilterNodeConfig[],
   options: ExportOptions,
   onProgress?: (ratio: number, label: string) => void
-): Promise<{ blob: Blob; filename: string; bytes: number; width: number; height: number; frameCount: number }> {
+): Promise<{
+  blob: Blob;
+  filename: string;
+  bytes: number;
+  width: number;
+  height: number;
+  frameCount: number;
+  locationLabel: string;
+  fallbackNote?: string;
+}> {
   const { mime, ext } = pickVideoMimeType();
   const containerFps = options.videoContainerFps === 24 ? 24 : 30;
   const duration = Math.max(0.5, Math.min(15, options.clipDurationSec || 3.0));
@@ -314,15 +464,21 @@ export async function exportRenderedVideo(
 
   const safeBase = (options.filename || 'retro-export').replace(/\.(png|jpe?g|gif|mp4|webm)$/i, '');
   const filename = `${safeBase}.${ext}`;
-  await saveBlob(blob, filename, false);
+  const saved = await saveBlob(blob, filename, {
+    saveToGallery: options.saveToGallery,
+    alsoShareAfterSave: options.alsoShareAfterSave,
+    desktopDirectoryHandle: options.desktopDirectoryHandle,
+  });
   onProgress?.(1, '完成');
 
   return {
     blob,
-    filename,
+    filename: saved.savedFilename,
     bytes: blob.size,
     width: encW,
     height: encH,
     frameCount: totalFrames,
+    locationLabel: saved.locationLabel,
+    fallbackNote: saved.fallbackNote,
   };
 }

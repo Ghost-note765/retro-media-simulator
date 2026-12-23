@@ -3124,3 +3124,57 @@ input[type="range"]:focus {
   text-align: right;
   line-height: 1.35;
 }
+
+
+/* Export Destination (Android Gallery Default / Desktop Custom Default Folder) */
+.export-dest-box {
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.export-dest-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.export-dest-label {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.export-dest-pill {
+  font-size: 11.5px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 65%;
+  text-align: right;
+}
+
+.export-dest-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.export-dest-toggle {
+  padding: 2px 0 0 !important;
+  border: none !important;
+  background: transparent !important;
+}
+
+.export-dest-hint {
+  font-size: 11px;
+  color: var(--text-dim);
+  line-height: 1.4;
+}

@@ -42,6 +42,12 @@ export interface ExportOptions {
   gifDither: boolean;
   videoContainerFps: 24 | 30;
   clipDurationSec: number; // used for gif / video / demo_video export
+  /** Android native APK: save directly into MediaStore gallery (Pictures/RetroMediaSim or Movies/RetroMediaSim) by default */
+  saveToGallery?: boolean;
+  /** Android native APK: optionally open OS share sheet after saving to gallery */
+  alsoShareAfterSave?: boolean;
+  /** Desktop Chromium File System Access API persisted default export folder handle */
+  desktopDirectoryHandle?: unknown;
 }
 
 export interface RenderStats {
