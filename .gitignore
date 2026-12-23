@@ -1,0 +1,29 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+release/
+*.tsbuildinfo
+
+# Logs & OS junk
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Secrets & local machine configs
+.env
+.env.*
+*.keystore
+*.jks
+google-services.json
+
+# Android Gradle caches, builds & local SDK pointer
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/capacitor-cordova-android-plugins/
+android/.idea/
+*.iml

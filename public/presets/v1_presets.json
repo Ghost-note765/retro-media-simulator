@@ -1,0 +1,815 @@
+{
+  "schemaVersion": 1,
+  "presets": [
+    {
+      "presetId": "crt_lottes",
+      "name": "CRT Lottes 显像管",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1995",
+      "description": "Tim Lottes 经典 CRT 模型：240p 降采 + 扫描线 + 荧光点阵 + 轻度曲率与亮部辉光（可开关动态闪烁光带）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "crt_n1",
+          "shaderId": "downsample",
+          "label": "240p 信号分辨率",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "targetWidth": 320,
+            "targetHeight": 240,
+            "lockAspect": true,
+            "filterMode": "linear"
+          }
+        },
+        {
+          "id": "crt_n2",
+          "shaderId": "display_crt_lottes",
+          "label": "CRT Lottes 显像管",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "useCustomScanlines": false,
+            "virtualLines": 240,
+            "hardScan": -8.0,
+            "hardPix": -3.0,
+            "warpX": 0.025,
+            "warpY": 0.035,
+            "shadowMask": "3",
+            "maskDark": 0.55,
+            "maskLight": 1.45,
+            "brightBoost": 1.15,
+            "bloomAmount": 0.18,
+            "glowFlickerEnabled": false,
+            "flickerStrength": 0.28,
+            "scanbarStrength": 0.35,
+            "scanbarSpeed": 0.32,
+            "halationStrength": 0.38
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "lcd3x",
+      "name": "LCD3x 整数像素屏",
+      "category": "display",
+      "era": "late_90s",
+      "yearLabel": "2001",
+      "description": "硬像素降采 + 3× 整数倍子像素排布与规则暗纹，强制 NEAREST 无插值边缘",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "lcd3x_n1",
+          "shaderId": "downsample",
+          "label": "掌机分辨率限制",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "targetWidth": 240,
+            "targetHeight": 180,
+            "lockAspect": true,
+            "filterMode": "nearest"
+          }
+        },
+        {
+          "id": "lcd3x_n2",
+          "shaderId": "display_lcd3x",
+          "label": "LCD3x 整数像素屏",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "gridStyle": "classic",
+            "brightenScanlines": 16.0,
+            "brightenLcd": 4.0,
+            "gridDarkness": 0.28
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "gba_lcd",
+      "name": "GBA 实机液晶屏",
+      "category": "display",
+      "era": "late_90s",
+      "yearLabel": "2001",
+      "description": "240×160 + 15bit 色深 + 自研物理反射式 GBA LCD（可一键切 VBA 矩阵）+ 液晶响应残影",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "gba_n1",
+          "shaderId": "downsample",
+          "label": "GBA 分辨率 240×160",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "targetWidth": 240,
+            "targetHeight": 160,
+            "lockAspect": true,
+            "filterMode": "nearest"
+          }
+        },
+        {
+          "id": "gba_n2",
+          "shaderId": "quantize_dither",
+          "label": "15bit 色深量化",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "colorMode": "bitdepth",
+            "bitDepth": 5,
+            "ditherMode": "none",
+            "ditherStrength": 0.0
+          }
+        },
+        {
+          "id": "gba_n3",
+          "shaderId": "display_gba_lcd",
+          "label": "GBA 实机液晶屏",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "mode": "reflective",
+            "outputScale": 4,
+            "gamut": 0.88,
+            "gap": 0.14,
+            "cornerRadius": 0.16,
+            "gamma": 2.2,
+            "subpixel": 0.45,
+            "bleed": 0.25,
+            "leak": 0.04,
+            "lineDim": 0.06,
+            "shadow": 0.25,
+            "shadowOffsetX": 0.45,
+            "shadowOffsetY": 0.55,
+            "ambient": 1.12,
+            "frost": 0.16,
+            "gridDarkness": 0.22,
+            "strength": 1.0
+          }
+        },
+        {
+          "id": "gba_n4",
+          "shaderId": "temporal_video",
+          "label": "液晶响应残影",
+          "stage": "temporal",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "mode": "ghosting",
+            "targetFps": 60,
+            "ghostDecay": 0.34,
+            "interlaceStrength": 0.0,
+            "fieldLines": 480,
+            "flipFieldParity": false
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "lcd_rgb",
+      "name": "LCD RGB 子像素屏",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1996",
+      "description": "移植自 preview_filters.gdshader：经典 RGB 三色子像素条纹与 fwidth 抗摩尔纹网格",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "lcdrgb_n1",
+          "shaderId": "downsample",
+          "label": "标准像素分辨率",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "targetWidth": 256,
+            "targetHeight": 192,
+            "lockAspect": true,
+            "filterMode": "nearest"
+          }
+        },
+        {
+          "id": "lcdrgb_n2",
+          "shaderId": "display_lcd_rgb",
+          "label": "LCD RGB 子像素屏",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "outputScale": 3,
+            "stripeStrength": 0.34,
+            "rowDarkness": 0.32,
+            "antiMoire": true
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "gb_dmg",
+      "name": "GB DMG 四阶绿屏",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1989",
+      "description": "160×144 像素点阵 + 经典 Game Boy 四阶橄榄绿调色板（可选 Pocket / Light）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "dmg_n1",
+          "shaderId": "downsample",
+          "label": "DMG 分辨率 160×144",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "targetWidth": 160,
+            "targetHeight": 144,
+            "lockAspect": true,
+            "filterMode": "nearest"
+          }
+        },
+        {
+          "id": "dmg_n2",
+          "shaderId": "display_dmg_gb",
+          "label": "GB DMG 四阶点阵屏",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "palette": "dmg",
+            "outputScale": 4,
+            "contrast": 1.08,
+            "gridDarkness": 0.24,
+            "dither": true
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "ccd_2003",
+      "name": "2003 消费级 CCD",
+      "category": "camera",
+      "era": "mid_2000s",
+      "yearLabel": "2003",
+      "description": "2003 年 200 万像素卡片数码相机：640×480、清冷 CCD 白平衡、高光硬裁切、ISP 锐化白边与轻度 JPEG",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "ccd_n1",
+          "shaderId": "downsample",
+          "label": "VGA 640×480",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "targetWidth": 640,
+            "targetHeight": 480,
+            "lockAspect": true,
+            "filterMode": "linear"
+          }
+        },
+        {
+          "id": "ccd_n2",
+          "shaderId": "sensor_noise",
+          "label": "2003 CCD 感光器",
+          "stage": "sensor",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "colorProfile": "ccd_2003",
+            "lumaNoise": 0.14,
+            "chromaNoise": 0.16,
+            "highlightClip": 0.86,
+            "edgeSharpen": 0.45,
+            "grainSize": 1.0,
+            "animatedNoise": false
+          }
+        },
+        {
+          "id": "ccd_n3",
+          "shaderId": "jpeg_mpeg_artifact",
+          "label": "机内 JPEG 标准压缩",
+          "stage": "compression",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "quality": 64,
+            "chromaMode": "420",
+            "blockStrength": 0.55,
+            "mosquitoNoise": 0.35,
+            "passes": 1,
+            "realCpuJpegOnExport": false
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "flip_phone_2006",
+      "name": "2006 翻盖手机 CMOS",
+      "category": "camera",
+      "era": "mid_2000s",
+      "yearLabel": "2006",
+      "description": "30 万像素翻盖手机直出：320×240 低动态范围偏青 CMOS + 重度彩噪 + 高压 JPEG 块",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "flip_n1",
+          "shaderId": "downsample",
+          "label": "QVGA 320×240",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "targetWidth": 320,
+            "targetHeight": 240,
+            "lockAspect": true,
+            "filterMode": "linear"
+          }
+        },
+        {
+          "id": "flip_n2",
+          "shaderId": "sensor_noise",
+          "label": "早期手机 CMOS",
+          "stage": "sensor",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "colorProfile": "cmos_2006",
+            "lumaNoise": 0.24,
+            "chromaNoise": 0.36,
+            "highlightClip": 0.80,
+            "edgeSharpen": 0.65,
+            "grainSize": 1.5,
+            "animatedNoise": false
+          }
+        },
+        {
+          "id": "flip_n3",
+          "shaderId": "jpeg_mpeg_artifact",
+          "label": "低码率彩信 JPEG",
+          "stage": "compression",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "quality": 26,
+            "chromaMode": "420",
+            "blockStrength": 0.95,
+            "mosquitoNoise": 0.75,
+            "passes": 2,
+            "realCpuJpegOnExport": true
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "minidv",
+      "name": "MiniDV 480i 摄像机",
+      "category": "camera",
+      "era": "late_90s",
+      "yearLabel": "2000",
+      "description": "2000 年代磁带 DV 机质感：720×480、3CCD 锐利矩阵、4:1:1 横向色块压缩与 480i 隔行梳齿",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "dv_n1",
+          "shaderId": "downsample",
+          "label": "NTSC DV 720×480",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "targetWidth": 720,
+            "targetHeight": 480,
+            "lockAspect": true,
+            "filterMode": "linear"
+          }
+        },
+        {
+          "id": "dv_n2",
+          "shaderId": "sensor_noise",
+          "label": "MiniDV 3CCD 感光",
+          "stage": "sensor",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "colorProfile": "minidv_3ccd",
+            "lumaNoise": 0.12,
+            "chromaNoise": 0.10,
+            "highlightClip": 0.88,
+            "edgeSharpen": 0.55,
+            "grainSize": 1.0,
+            "animatedNoise": true
+          }
+        },
+        {
+          "id": "dv_n3",
+          "shaderId": "jpeg_mpeg_artifact",
+          "label": "DV 4:1:1 色度块压缩",
+          "stage": "compression",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "quality": 44,
+            "chromaMode": "411",
+            "blockStrength": 0.65,
+            "mosquitoNoise": 0.45,
+            "passes": 1,
+            "realCpuJpegOnExport": false
+          }
+        },
+        {
+          "id": "dv_n4",
+          "shaderId": "temporal_video",
+          "label": "480i 隔行交错场",
+          "stage": "temporal",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "mode": "interlace_480i",
+            "targetFps": 30,
+            "ghostDecay": 0.0,
+            "interlaceStrength": 0.92,
+            "fieldLines": 480,
+            "flipFieldParity": false
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "jpeg_recompress",
+      "name": "包浆多代 JPEG",
+      "category": "degradation",
+      "era": "late_2000s",
+      "yearLabel": "2008",
+      "description": "贴吧/QQ 空间反复转发包浆感：8×8 块量化、4:2:0 偏色色块、边缘蚊噪（导出走真 CPU 多次 JPEG 重编码）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "jpg_n1",
+          "shaderId": "downsample",
+          "label": "论坛压缩尺寸",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "targetWidth": 480,
+            "targetHeight": 360,
+            "lockAspect": true,
+            "filterMode": "linear"
+          }
+        },
+        {
+          "id": "jpg_n2",
+          "shaderId": "jpeg_mpeg_artifact",
+          "label": "多代 JPEG 重编码",
+          "stage": "compression",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "quality": 26,
+            "chromaMode": "420",
+            "blockStrength": 0.88,
+            "mosquitoNoise": 0.65,
+            "passes": 4,
+            "realCpuJpegOnExport": true
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "gif_dither",
+      "name": "GIF 216 色仿色",
+      "category": "degradation",
+      "era": "late_90s",
+      "yearLabel": "1998",
+      "description": "早期网页 GIF 观感：硬像素降采 + Web 216 索引色 + Floyd-Steinberg 抖动（预览 GPU 近似，导出走真 CPU 误差扩散）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "gif_n1",
+          "shaderId": "downsample",
+          "label": "网页小图尺寸",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "targetWidth": 320,
+            "targetHeight": 240,
+            "lockAspect": true,
+            "filterMode": "nearest"
+          }
+        },
+        {
+          "id": "gif_n2",
+          "shaderId": "quantize_dither",
+          "label": "Web 216 + Floyd-Steinberg",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "colorMode": "web216",
+            "bitDepth": 5,
+            "ditherMode": "floyd_steinberg",
+            "ditherStrength": 0.95
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "early_web_video",
+      "name": "早期网络视频（3GP / RMVB）",
+      "category": "degradation",
+      "era": "late_2000s",
+      "yearLabel": "2007",
+      "description": "2006 年土豆/优酷/RMVB 低码率观感：352×264 CIF 降采 + 自然 MPEG 宏块与边缘振铃 + 12fps 硬抽帧保持",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "webv_n1",
+          "shaderId": "downsample",
+          "label": "CIF 网络视频分辨率",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "targetWidth": 352,
+            "targetHeight": 264,
+            "lockAspect": true,
+            "filterMode": "linear"
+          }
+        },
+        {
+          "id": "webv_n2",
+          "shaderId": "jpeg_mpeg_artifact",
+          "label": "低码率 MPEG 宏块",
+          "stage": "compression",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "quality": 34,
+            "chromaMode": "420",
+            "blockStrength": 0.78,
+            "mosquitoNoise": 0.55,
+            "passes": 2,
+            "realCpuJpegOnExport": false
+          }
+        },
+        {
+          "id": "webv_n3",
+          "shaderId": "temporal_video",
+          "label": "12fps 硬抽帧（Step-Frame）",
+          "stage": "temporal",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "mode": "step_frame",
+            "targetFps": 12,
+            "ghostDecay": 0.0,
+            "interlaceStrength": 0.0,
+            "fieldLines": 480,
+            "flipFieldParity": false
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "tokako_light",
+      "name": "透過光（90 年代赛璐珞）",
+      "category": "special",
+      "era": "early_90s",
+      "yearLabel": "1995",
+      "description": "经典赛璐珞动画摄影台背光透射：亮部定向横向光束、交叉星芒与轮廓线柔光溢散",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "tok_n1",
+          "shaderId": "optics_tokako",
+          "label": "透過光光学卷积",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "threshold": 0.58,
+            "knee": 0.18,
+            "beamIntensity": 1.15,
+            "beamLength": 24.0,
+            "beamAngle": 0.0,
+            "crossRays": 0.32,
+            "edgeGlow": 0.55,
+            "beamTint": "#ffffff"
+          }
+        },
+        {
+          "id": "tok_n2",
+          "shaderId": "sensor_noise",
+          "label": "轻微胶片底噪",
+          "stage": "sensor",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "colorProfile": "neutral",
+            "lumaNoise": 0.08,
+            "chromaNoise": 0.04,
+            "highlightClip": 0.98,
+            "edgeSharpen": 0.0,
+            "grainSize": 1.0,
+            "animatedNoise": false
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "anime_blue_glow",
+      "name": "动画蓝色光晕（2000s）",
+      "category": "special",
+      "era": "mid_2000s",
+      "yearLabel": "2004",
+      "description": "千禧年早期数码动画/Galgame 氛围：蓝青通道偏置光学扩散、清冷空气感与细胶片颗粒",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "abg_n1",
+          "shaderId": "optics_anime_glow",
+          "label": "蓝青光学扩散光晕",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "glowStrength": 0.85,
+            "blueBias": 0.82,
+            "threshold": 0.44,
+            "radius": 12.0,
+            "atmosphere": 0.24,
+            "filmGrain": 0.12,
+            "animated": false
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "ntsc_composite",
+      "name": "NTSC 复合模拟视频",
+      "category": "special",
+      "era": "early_90s",
+      "yearLabel": "1995",
+      "description": "家用游戏机/录像带黄白红 AV 线观感：240p 降采 + YIQ 窄带色度渗色 + 边缘彩虹串扰 + 点爬行",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "ntsc_n1",
+          "shaderId": "downsample",
+          "label": "240p 复合信号输入",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "targetWidth": 320,
+            "targetHeight": 240,
+            "lockAspect": true,
+            "filterMode": "linear"
+          }
+        },
+        {
+          "id": "ntsc_n2",
+          "shaderId": "ntsc_composite",
+          "label": "NTSC YIQ 模拟劣化",
+          "stage": "sensor",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "lumaBandwidth": 0.62,
+            "chromaBandwidth": 0.22,
+            "colorBleed": 0.88,
+            "edgeInterference": 0.78,
+            "dotCrawl": 0.52,
+            "chromaPhase": 0.0,
+            "signalNoise": 0.14,
+            "animated": false
+          }
+        },
+        {
+          "id": "ntsc_n3",
+          "shaderId": "display_crt_lottes",
+          "label": "CRT 电视机终端（可关闭）",
+          "stage": "display",
+          "enabled": false,
+          "sampling": "linear",
+          "params": {
+            "useCustomScanlines": false,
+            "virtualLines": 240,
+            "hardScan": -8.0,
+            "hardPix": -3.0,
+            "warpX": 0.025,
+            "warpY": 0.035,
+            "shadowMask": "1",
+            "maskDark": 0.55,
+            "maskLight": 1.45,
+            "brightBoost": 1.12,
+            "bloomAmount": 0.15,
+            "glowFlickerEnabled": false,
+            "flickerStrength": 0.28,
+            "scanbarStrength": 0.35,
+            "scanbarSpeed": 0.32,
+            "halationStrength": 0.38
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "glitch_rgb_crt",
+      "name": "故障 RGB + 动态 CRT",
+      "category": "special",
+      "era": "late_90s",
+      "yearLabel": "1999",
+      "description": "补充自你偏好的 RGB 错位与动态辉光 CRT 组合：切片干扰 + 霓虹青色卡 + 动态滚动光带显像管",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "gl_n1",
+          "shaderId": "downsample",
+          "label": "信号降采",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "targetWidth": 320,
+            "targetHeight": 240,
+            "lockAspect": true,
+            "filterMode": "nearest"
+          }
+        },
+        {
+          "id": "gl_n2",
+          "shaderId": "glitch_rgb_split",
+          "label": "故障 RGB 错位",
+          "stage": "compression",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "rgbOffsetX": 3.5,
+            "rgbOffsetY": 0.5,
+            "sliceJitter": 0.25,
+            "sliceBands": 24,
+            "noiseBar": 0.2,
+            "animated": false
+          }
+        },
+        {
+          "id": "gl_n3",
+          "shaderId": "grade_color_matrix",
+          "label": "霓虹青色卡",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "colorCard": "neon_cyan",
+            "exposure": 0.0,
+            "contrast": 1.0,
+            "saturation": 1.0,
+            "temperature": 0.0,
+            "tint": 0.0,
+            "hue": 0.0,
+            "colorTint": "#ffffff",
+            "tintStrength": 0.0,
+            "shadowTint": "#000000",
+            "shadowStrength": 0.0,
+            "vignette": 0.0
+          }
+        },
+        {
+          "id": "gl_n4",
+          "shaderId": "display_crt_lottes",
+          "label": "CRT 动态闪烁光带",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "useCustomScanlines": false,
+            "virtualLines": 240,
+            "hardScan": -9.0,
+            "hardPix": -3.0,
+            "warpX": 0.03,
+            "warpY": 0.04,
+            "shadowMask": "3",
+            "maskDark": 0.55,
+            "maskLight": 1.45,
+            "brightBoost": 1.2,
+            "bloomAmount": 0.25,
+            "glowFlickerEnabled": true,
+            "flickerStrength": 0.28,
+            "scanbarStrength": 0.42,
+            "scanbarSpeed": 0.35,
+            "halationStrength": 0.45
+          }
+        }
+      ]
+    }
+  ]
+}
