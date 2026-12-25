@@ -10,7 +10,8 @@ interface ThumbnailSource {
 
 export type ThumbnailRenderFn = (
   nodes: FilterNodeConfig[],
-  workingCanvas: HTMLCanvasElement
+  workingCanvas: HTMLCanvasElement,
+  sourceKey?: string
 ) => { imageData: ImageData; width: number; height: number } | null;
 
 function scheduleIdle(minDelayMs: number): Promise<void> {
@@ -22,7 +23,7 @@ function scheduleIdle(minDelayMs: number): Promise<void> {
         }
       ).requestIdleCallback;
       if (typeof ric === 'function') {
-        ric(() => resolve(), { timeout: 140 });
+        ric(() => resolve(), { timeout: 100 });
       } else {
         resolve();
       }
@@ -50,33 +51,46 @@ function prepareWorkingCanvas(source: ThumbnailSource, maxLongSide = 320): HTMLC
   }
 }
 
-function imageDataToThumbUrl(imageData: ImageData): string {
-  const c = document.createElement('canvas');
-  c.width = imageData.width;
-  c.height = imageData.height;
-  const ctx = c.getContext('2d');
-  if (!ctx) return '';
-  ctx.putImageData(imageData, 0, 0);
+// Reuse a single scratch canvas across all 58 preset thumbnails (eliminates 58 DOM canvas allocations & GC churn)
+let sharedEncodeCanvas: HTMLCanvasElement | null = null;
+let sharedEncodeCtx: CanvasRenderingContext2D | null = null;
 
-  const webp = c.toDataURL('image/webp', 0.8);
+function imageDataToThumbUrl(imageData: ImageData): string {
+  if (!sharedEncodeCanvas) {
+    sharedEncodeCanvas = document.createElement('canvas');
+    sharedEncodeCtx = sharedEncodeCanvas.getContext('2d');
+  }
+  if (!sharedEncodeCtx) return '';
+  if (sharedEncodeCanvas.width !== imageData.width || sharedEncodeCanvas.height !== imageData.height) {
+    sharedEncodeCanvas.width = imageData.width;
+    sharedEncodeCanvas.height = imageData.height;
+  }
+  sharedEncodeCtx.putImageData(imageData, 0, 0);
+
+  const webp = sharedEncodeCanvas.toDataURL('image/webp', 0.8);
   if (webp.startsWith('data:image/webp')) return webp;
-  return c.toDataURL('image/jpeg', 0.82);
+  return sharedEncodeCanvas.toDataURL('image/jpeg', 0.82);
 }
 
 /**
- * Generates real-shader preset thumbnails strictly reusing the SINGLE main WebGL2 context
- * with viewport-priority scheduling (visible cards in IntersectionObserver render first!).
+ * Generates real-shader preset thumbnails strictly reusing the SINGLE main WebGL2 context:
+ * - Uploads working source texture ONCE per photo (cached by source.key)
+ * - Viewport-priority scheduling via IntersectionObserver
+ * - Reuses 1 scratch canvas + batches React state commits to avoid 58 full-tree re-renders
  */
 export function usePresetThumbnails(
   presets: PresetConfig[],
   source: ThumbnailSource | null,
   renderThumbnail: ThumbnailRenderFn,
-  priorityPresetIds: string[] = []
+  priorityPresetIds: string[] = [],
+  paused = false
 ): { thumbnails: Record<string, string>; generating: boolean } {
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [generating, setGenerating] = useState(false);
 
   const lastMediaKeyRef = useRef<string | null>(null);
+  const pausedRef = useRef<boolean>(paused);
+  pausedRef.current = paused;
   const renderedSigMapRef = useRef<Map<string, string>>(new Map());
   const runIdRef = useRef(0);
   const renderFnRef = useRef<ThumbnailRenderFn>(renderThumbnail);
@@ -107,7 +121,7 @@ export function usePresetThumbnails(
 
     const run = async () => {
       setGenerating(true);
-      await scheduleIdle(isNarrow ? 140 : 50);
+      await scheduleIdle(isNarrow ? 120 : 24);
       if (cancelled || myRunId !== runIdRef.current) return;
 
       const working = prepareWorkingCanvas(source, 320);
@@ -116,11 +130,28 @@ export function usePresetThumbnails(
         return;
       }
 
+      let pendingBatch: Record<string, string> = {};
+      let batchCount = 0;
+      let lastFlush = performance.now();
+
+      const flushBatch = () => {
+        if (batchCount === 0 || cancelled || myRunId !== runIdRef.current) return;
+        const patch = pendingBatch;
+        pendingBatch = {};
+        batchCount = 0;
+        lastFlush = performance.now();
+        setThumbnails((prev) => ({ ...prev, ...patch }));
+      };
+
       try {
         while (remaining.length > 0) {
           if (cancelled || myRunId !== runIdRef.current) break;
+          if (pausedRef.current) {
+            flushBatch();
+            await new Promise((r) => window.setTimeout(r, 120));
+            continue;
+          }
 
-          // Always pick a currently visible (in-viewport) preset card first!
           const pSet = prioritySetRef.current;
           let pickIdx = remaining.findIndex((p) => pSet.has(p.presetId));
           const isVisiblePriority = pickIdx !== -1;
@@ -128,38 +159,44 @@ export function usePresetThumbnails(
 
           const [preset] = remaining.splice(pickIdx, 1);
 
-          // Render visible cards briskly, backfill off-screen cards gently so UI stays 60fps
           const delayMs = isVisiblePriority
             ? isNarrow
-              ? 18
-              : 6
+              ? 14
+              : 1
             : isNarrow
-              ? 48
-              : 22;
+              ? 40
+              : 6;
           await scheduleIdle(delayMs);
           if (cancelled || myRunId !== runIdRef.current) break;
 
           try {
-            let res = renderFnRef.current(preset.nodes, working);
+            let res = renderFnRef.current(preset.nodes, working, source.key);
             for (
               let attempt = 0;
               !res && attempt < 3 && !cancelled && myRunId === runIdRef.current;
               attempt++
             ) {
-              await scheduleIdle(220);
-              res = renderFnRef.current(preset.nodes, working);
+              await scheduleIdle(200);
+              res = renderFnRef.current(preset.nodes, working, source.key);
             }
             if (!res) continue;
             const url = imageDataToThumbUrl(res.imageData);
             if (url && !cancelled && myRunId === runIdRef.current) {
               const sig = `${source.key}:${JSON.stringify(preset.nodes)}`;
               renderedSigMapRef.current.set(preset.presetId, sig);
-              setThumbnails((prev) => ({ ...prev, [preset.presetId]: url }));
+              pendingBatch[preset.presetId] = url;
+              batchCount += 1;
+
+              const flushThreshold = isVisiblePriority ? 3 : 6;
+              if (batchCount >= flushThreshold || performance.now() - lastFlush >= 90) {
+                flushBatch();
+              }
             }
           } catch {
             // Skip failed preset thumbnail cleanly; placeholder remains visible
           }
         }
+        flushBatch();
       } finally {
         if (!cancelled && myRunId === runIdRef.current) {
           setGenerating(false);

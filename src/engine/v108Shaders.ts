@@ -1,0 +1,648 @@
+import type { ShaderDefinition } from '../types/pipeline';
+
+import opticsStarburstCrossFrag from '../shaders/optics/optics_starburst_cross.frag?raw';
+import cameraWetPlateFrag from '../shaders/camera/camera_wet_plate.frag?raw';
+import signalSatelliteFmFrag from '../shaders/signal/signal_satellite_fm.frag?raw';
+import signalAnalogGlitchFrag from '../shaders/signal/signal_analog_glitch.frag?raw';
+import displayLedWallFrag from '../shaders/display/display_led_wall.frag?raw';
+import displayVfdScreenFrag from '../shaders/display/display_vfd_screen.frag?raw';
+import pixelScale2xEpxFrag from '../shaders/pixel/pixel_scale2x_epx.frag?raw';
+import pixelSgenptMixFrag from '../shaders/pixel/pixel_sgenpt_mix.frag?raw';
+
+function clampDim(val: number, maxDim: number): number {
+  return Math.max(16, Math.min(maxDim, Math.round(val)));
+}
+
+function resolveDisplayKeepRes(
+  inputW: number,
+  inputH: number,
+  sourceW: number,
+  sourceH: number,
+  maxDim: number
+): { width: number; height: number } {
+  let targetW = Math.max(inputW, sourceW);
+  let targetH = Math.max(inputH, sourceH);
+  const ratio = inputW / Math.max(1, inputH);
+  if (targetW / Math.max(1, targetH) > ratio) {
+    targetW = Math.round(targetH * ratio);
+  } else {
+    targetH = Math.round(targetW / Math.max(0.01, ratio));
+  }
+  if (targetW > maxDim || targetH > maxDim) {
+    const k = Math.min(maxDim / targetW, maxDim / targetH);
+    targetW = Math.floor(targetW * k);
+    targetH = Math.floor(targetH * k);
+  }
+  return {
+    width: clampDim(targetW, maxDim),
+    height: clampDim(targetH, maxDim),
+  };
+}
+
+export const V108_SHADER_DEFINITIONS: ShaderDefinition[] = [
+  {
+    shaderId: 'optics_starburst_cross',
+    label: '昭和/港片十字星芒镜',
+    stage: 'optics',
+    era: 'early_90s',
+    yearLabel: '1988',
+    description:
+      '80–90 年代物理蚀刻十字/六芒/八芒前置滤镜：亮部阈值提取、多向衍射星芒与棱镜色散，保留底图锐度',
+    defaultSampling: 'linear',
+    fragmentSource: opticsStarburstCrossFrag,
+    params: [
+      {
+        key: 'spikeCount',
+        label: '星芒类型',
+        type: 'enum',
+        group: 'basic',
+        defaultValue: '4pt',
+        options: [
+          { value: '4pt', label: '4 芒十字（经典港片/昭和）', intValue: 0 },
+          { value: '6pt', label: '6 芒星（夜拍华丽）', intValue: 1 },
+          { value: '8pt', label: '8 芒雪花（强灯效）', intValue: 2 },
+        ],
+      },
+      {
+        key: 'threshold',
+        label: '起辉高光阈值',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.72,
+        min: 0.4,
+        max: 0.96,
+        step: 0.01,
+      },
+      {
+        key: 'intensity',
+        label: '星芒亮度',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 1.05,
+        min: 0.0,
+        max: 2.0,
+        step: 0.05,
+      },
+      {
+        key: 'rayLength',
+        label: '芒线长度',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 44,
+        min: 8,
+        max: 96,
+        step: 2,
+        unit: 'px',
+      },
+      {
+        key: 'angleDeg',
+        label: '旋转角度',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 45,
+        min: 0,
+        max: 90,
+        step: 1,
+        unit: '°',
+      },
+      {
+        key: 'dispersion',
+        label: '棱镜色散',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 0.42,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'coreGlow',
+        label: '亮点中心晕光',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 0.35,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+    ],
+  },
+  {
+    shaderId: 'camera_wet_plate',
+    label: '湿版火棉胶 / 锡版相片',
+    stage: 'sensor',
+    era: 'early_90s',
+    yearLabel: '1865',
+    description:
+      '参考 MIT stoatworks-labs/wetplate：19 世纪正色蓝敏卤化银乳剂（红暗蓝白）、手浇火棉胶残边流挂与金属锡版质感',
+    defaultSampling: 'linear',
+    fragmentSource: cameraWetPlateFrag,
+    params: [
+      {
+        key: 'plateType',
+        label: '金属/玻璃片基',
+        type: 'enum',
+        group: 'basic',
+        defaultValue: 'tintype',
+        options: [
+          { value: 'tintype', label: '锡版 Tintype（冷铁灰银）', intValue: 0 },
+          { value: 'ambrotype', label: '玻璃氨版 Ambrotype（深褐黑）', intValue: 1 },
+          { value: 'aged_silver', label: '氧化老银版（暖锡银）', intValue: 2 },
+        ],
+      },
+      {
+        key: 'orthoStrength',
+        label: '正色蓝敏权重',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.92,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+        description: '越高则红/肤色越深沉、蓝天越亮白，贴近真实火棉胶紫外敏感特性',
+      },
+      {
+        key: 'contrast',
+        label: '银盐反差',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 1.18,
+        min: 0.7,
+        max: 1.8,
+        step: 0.02,
+      },
+      {
+        key: 'pourEdge',
+        label: '手浇火棉胶残边',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.68,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'flowMarks',
+        label: '药液流挂与化学斑',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 0.45,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'grain',
+        label: '卤化银颗粒',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 0.28,
+        min: 0.0,
+        max: 0.6,
+        step: 0.02,
+      },
+    ],
+  },
+  {
+    shaderId: 'signal_satellite_fm',
+    label: '模拟卫星 FM 下行雪花',
+    stage: 'compression',
+    era: 'early_90s',
+    yearLabel: '1991',
+    description:
+      '参考 MIT stoatworks-labs/downlink：80–90 年代大锅盖卫星电视雨衰跌破 FM 门限爆发的黑白水平拖尾尖峰（Sparklies）',
+    defaultSampling: 'linear',
+    isAnimated: (params) => Boolean(params.animated),
+    fragmentSource: signalSatelliteFmFrag,
+    params: [
+      {
+        key: 'rainFade',
+        label: '雨衰门限击穿 (Sparklies)',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.52,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'tailLength',
+        label: '尖峰水平拖尾长度',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 1.1,
+        min: 0.25,
+        max: 2.5,
+        step: 0.05,
+      },
+      {
+        key: 'chromaNoise',
+        label: 'FM 色度雪花',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.36,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'syncJitter',
+        label: '行同步点击穿抖动',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 0.3,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'dispersalFlicker',
+        label: '转发器能量扩散波纹',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 0.22,
+        min: 0.0,
+        max: 0.6,
+        step: 0.02,
+      },
+      {
+        key: 'seed',
+        label: '静止帧噪点相位',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 12,
+        min: 0,
+        max: 100,
+        step: 1,
+      },
+      {
+        key: 'animated',
+        label: '动态信号雪花',
+        type: 'bool',
+        group: 'dynamic',
+        isGroupToggle: true,
+        defaultValue: true,
+      },
+    ],
+  },
+  {
+    shaderId: 'signal_analog_glitch',
+    label: '模拟磁带行撕裂与色漂',
+    stage: 'compression',
+    era: 'early_90s',
+    yearLabel: '1993',
+    description:
+      '移植 MIT keijiro/KinoGlitch (AnalogGlitch.shader)：按扫描行阈值触发水平撕裂、色度相位滞后漂移与垂直失步跳帧',
+    defaultSampling: 'linear',
+    isAnimated: (params) => Boolean(params.animated),
+    fragmentSource: signalAnalogGlitchFrag,
+    params: [
+      {
+        key: 'scanLineJitter',
+        label: '扫描行水平撕裂',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.34,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'colorDrift',
+        label: '色度滞后漂移',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.38,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'verticalJump',
+        label: '垂直同步跳帧',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.06,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'horizontalShake',
+        label: '整帧磁头横抖',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 0.08,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'seed',
+        label: '静止帧故障定格相位',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 18,
+        min: 0,
+        max: 100,
+        step: 1,
+      },
+      {
+        key: 'animated',
+        label: '动态故障演进',
+        type: 'bool',
+        group: 'dynamic',
+        isGroupToggle: true,
+        defaultValue: true,
+      },
+    ],
+  },
+  {
+    shaderId: 'display_led_wall',
+    label: '实拍 LED 大屏摩尔纹',
+    stage: 'display',
+    era: 'late_2000s',
+    yearLabel: '2008',
+    description:
+      '参考 MIT stoatworks-labs/pitch：模拟相机翻拍演唱会/商场 LED 大屏的 SMD/DIP 灯珠点距、箱体接缝、低灰断层与卷帘 PWM 暗带',
+    defaultSampling: 'nearest',
+    isAnimated: (params) => Boolean(params.animated),
+    fragmentSource: displayLedWallFrag,
+    resolveOutputSize: (inputW, inputH, sourceW, sourceH, _params, maxDim) =>
+      resolveDisplayKeepRes(inputW, inputH, sourceW, sourceH, maxDim),
+    params: [
+      {
+        key: 'ledLayout',
+        label: 'LED 灯珠封装',
+        type: 'enum',
+        group: 'basic',
+        defaultValue: 'smd',
+        options: [
+          { value: 'smd', label: 'SMD 3-in-1 竖条三色晶粒', intValue: 0 },
+          { value: 'dip', label: '户外 DIP 圆形三灯珠', intValue: 1 },
+          { value: 'cob', label: '微间距 COB 方格阵列', intValue: 2 },
+        ],
+      },
+      {
+        key: 'pitchPx',
+        label: '灯珠点距 (Pitch)',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 5.5,
+        min: 3.0,
+        max: 14.0,
+        step: 0.5,
+        unit: 'px',
+      },
+      {
+        key: 'maskDarkness',
+        label: '黑胶底板遮罩深度',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.78,
+        min: 0.2,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'pwmBand',
+        label: '卷帘快门 PWM 暗条',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.45,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'pwmFreq',
+        label: 'PWM 扫描带密度',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 11,
+        min: 4,
+        max: 28,
+        step: 1,
+      },
+      {
+        key: 'cabinetGrid',
+        label: '模组箱体接缝与色差',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 0.28,
+        min: 0.0,
+        max: 0.6,
+        step: 0.02,
+      },
+      {
+        key: 'lowGreyBreakup',
+        label: '暗部低灰阶 PWM 断层',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 0.42,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'animated',
+        label: 'PWM 暗条滚动',
+        type: 'bool',
+        group: 'dynamic',
+        isGroupToggle: true,
+        defaultValue: false,
+      },
+    ],
+  },
+  {
+    shaderId: 'display_vfd_screen',
+    label: '80s 音响真空荧光屏 VFD',
+    stage: 'display',
+    era: 'early_90s',
+    yearLabel: '1986',
+    description:
+      '参考 MIT gokayfem/glsl-studies：80–90 年代 Hi-Fi 功放/录像机真空荧光管，ZnO:Zn 505nm 青蓝点阵、峰值红橙段、金属丝网与熏黑玻璃反光',
+    defaultSampling: 'nearest',
+    fragmentSource: displayVfdScreenFrag,
+    resolveOutputSize: (inputW, inputH, sourceW, sourceH, _params, maxDim) =>
+      resolveDisplayKeepRes(inputW, inputH, sourceW, sourceH, maxDim),
+    params: [
+      {
+        key: 'phosphorMode',
+        label: '荧光粉配光',
+        type: 'enum',
+        group: 'basic',
+        defaultValue: 'hifi_cyan_peak',
+        options: [
+          { value: 'hifi_cyan_peak', label: 'Hi-Fi 青蓝 + 高光红橙峰值', intValue: 0 },
+          { value: 'zno_green', label: '纯 ZnO:Zn 仪表青绿荧光', intValue: 1 },
+          { value: 'car_ice_blue', label: '90s 车机冰蓝荧光', intValue: 2 },
+        ],
+      },
+      {
+        key: 'cellPx',
+        label: '荧光点阵节距',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 5.5,
+        min: 3.0,
+        max: 14.0,
+        step: 0.5,
+        unit: 'px',
+      },
+      {
+        key: 'steps',
+        label: '驱动灰度级数',
+        type: 'int',
+        group: 'basic',
+        defaultValue: 8,
+        min: 3,
+        max: 16,
+        step: 1,
+      },
+      {
+        key: 'glow',
+        label: '管壁磷光溢散',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.52,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'gridMesh',
+        label: '阳极金属控制栅网',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 0.55,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'contrast',
+        label: '荧光反差',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 1.25,
+        min: 0.7,
+        max: 2.0,
+        step: 0.05,
+      },
+      {
+        key: 'glassSheen',
+        label: '熏黑亚克力玻璃反光',
+        type: 'float',
+        group: 'advanced',
+        defaultValue: 0.25,
+        min: 0.0,
+        max: 0.6,
+        step: 0.02,
+      },
+    ],
+  },
+  {
+    shaderId: 'pixel_scale2x_epx',
+    label: 'Scale2x / EPX 像素斜边圆润化',
+    stage: 'display',
+    era: 'early_90s',
+    yearLabel: '1996',
+    description:
+      '经典 90 年代模拟器无模糊像素放大算法（EPX / AdvMAME2x / Scale3x）：零高斯模糊，靠 3×3 邻域判定把阶梯斜边修整得锐利圆润',
+    defaultSampling: 'nearest',
+    forceNearest: true,
+    fragmentSource: pixelScale2xEpxFrag,
+    resolveOutputSize: (inputW, inputH, _sourceW, _sourceH, params, maxDim) => {
+      const mult = String(params.scaleMode ?? 'scale2x') === 'scale3x' ? 3 : 2;
+      let w = inputW * mult;
+      let h = inputH * mult;
+      if (w > maxDim || h > maxDim) {
+        const k = Math.min(maxDim / w, maxDim / h);
+        w = Math.floor(w * k);
+        h = Math.floor(h * k);
+      }
+      w = Math.max(mult, Math.floor(w / mult) * mult);
+      h = Math.max(mult, Math.floor(h / mult) * mult);
+      return { width: clampDim(w, maxDim), height: clampDim(h, maxDim) };
+    },
+    params: [
+      {
+        key: 'scaleMode',
+        label: '算法倍率',
+        type: 'enum',
+        group: 'basic',
+        defaultValue: 'scale2x',
+        options: [
+          { value: 'scale2x', label: 'Scale2x / EPX（2×2 象限）', intValue: 0 },
+          { value: 'scale3x', label: 'Scale3x（3×3 九宫格）', intValue: 1 },
+        ],
+      },
+      {
+        key: 'tolerance',
+        label: '邻域色差容忍度',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.1,
+        min: 0.005,
+        max: 0.35,
+        step: 0.005,
+        description: '纯像素图调低至 0.02；实拍降采样照片建议 0.08~0.16 让斜边更顺滑',
+      },
+    ],
+  },
+  {
+    shaderId: 'pixel_sgenpt_mix',
+    label: '世嘉 MD 去网纹 (SGENPT-MIX)',
+    stage: 'spatial',
+    era: 'early_90s',
+    yearLabel: '1992',
+    description:
+      '移植 MIT libretro Hyllian sgenpt-mix.slang：智能识别 16 位机棋盘格/竖条伪透明抖动并做定向融合，同时锁定正常像素锐边不发虚',
+    defaultSampling: 'nearest',
+    forceNearest: true,
+    fragmentSource: pixelSgenptMixFrag,
+    params: [
+      {
+        key: 'blendOption',
+        label: '网纹检测模式',
+        type: 'enum',
+        group: 'basic',
+        defaultValue: 'both',
+        options: [
+          { value: 'both', label: '棋盘格 + 竖条均衡（CB+VL）', intValue: 0 },
+          { value: 'cb_only', label: '仅融合棋盘格（CB）', intValue: 1 },
+          { value: 'vl_only', label: '仅融合竖条伪透明（VL）', intValue: 2 },
+          { value: 'aggressive', label: '强力复合视频去网纹', intValue: 3 },
+        ],
+      },
+      {
+        key: 'blendLevel',
+        label: '融合强度',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.9,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'edgeGuard',
+        label: '锐边保护严格度',
+        type: 'float',
+        group: 'basic',
+        defaultValue: 0.55,
+        min: 0.0,
+        max: 1.0,
+        step: 0.02,
+      },
+      {
+        key: 'linearGamma',
+        label: '线性伽马光学混合',
+        type: 'bool',
+        group: 'advanced',
+        defaultValue: true,
+      },
+    ],
+  },
+];

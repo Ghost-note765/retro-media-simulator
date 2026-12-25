@@ -99,6 +99,23 @@ export default defineConfig(({ command }) => {
     build: {
       target: 'es2022',
       sourcemap: false,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/react') || id.includes('node_modules/react-dom')) {
+              return 'react-vendor';
+            }
+            if (
+              id.includes('src/engine/v106Shaders') ||
+              id.includes('src/engine/v108Shaders') ||
+              id.includes('src/shaders/')
+            ) {
+              return 'shaders-pack';
+            }
+            return undefined;
+          },
+        },
+      },
     },
   };
 });

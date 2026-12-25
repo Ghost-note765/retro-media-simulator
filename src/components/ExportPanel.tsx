@@ -10,6 +10,7 @@ import {
 } from '../engine/DesktopSaveFolder';
 import {
   type BatchImageRenderFn,
+  type CanvasFrameSampler,
   computeTargetVideoBitrate,
   exportAnimatedGif,
   exportBatchImages,
@@ -52,7 +53,11 @@ interface ExportPanelProps {
     height: number;
   } | null;
   onResetTemporal: () => void;
+  onBeginVideoExport?: () => void;
+  onEndVideoExport?: () => void;
   onSampleFrameAt: FrameSampler;
+  onSampleCanvasFrameAt?: CanvasFrameSampler;
+  onBusyChange?: (busy: boolean) => void;
   onEnableDynamicEffect: () => void;
   onClose?: () => void;
 }
@@ -94,7 +99,11 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
   stats,
   onRequestImageData,
   onResetTemporal,
+  onBeginVideoExport,
+  onEndVideoExport,
   onSampleFrameAt,
+  onSampleCanvasFrameAt,
+  onBusyChange,
   onEnableDynamicEffect,
   onClose,
 }) => {
@@ -113,6 +122,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
   const [keepVideoAudio, setKeepVideoAudio] = useState(true);
   const [retroAudioMode, setRetroAudioMode] = useState<RetroAudioMode>('original');
   const batchInputRef = React.useRef<HTMLInputElement | null>(null);
+  const previewImageCacheRef = React.useRef<{ key: string; imageData: ImageData } | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ ratio: number; label: string } | null>(null);
@@ -243,10 +253,21 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           resizeSampling,
         };
 
-        if (format === 'png' || format === 'jpeg') {
+        const renderKey = `${nodesSignature}|${baseW}x${baseH}|${scale}|${parsedCustomLongEdge ?? ''}|${resizeSampling}`;
+        const getCachedOrRenderImageData = (): ImageData | null => {
+          if (previewImageCacheRef.current?.key === renderKey) {
+            return previewImageCacheRef.current.imageData;
+          }
           const rendered = onRequestImageData(scale, resizeOpts);
-          if (cancelled || !rendered) return;
-          const blob = await imageDataToBlob(rendered.imageData, format, quality);
+          if (!rendered) return null;
+          previewImageCacheRef.current = { key: renderKey, imageData: rendered.imageData };
+          return rendered.imageData;
+        };
+
+        if (format === 'png' || format === 'jpeg') {
+          const imgData = getCachedOrRenderImageData();
+          if (cancelled || !imgData) return;
+          const blob = await imageDataToBlob(imgData, format, quality);
           if (cancelled) return;
 
           const parts: string[] = [];
@@ -255,7 +276,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
             parts.push(`较原文件 ${pct > 0 ? `+${pct}%` : `${pct}%`}`);
           }
           if (useCpuPrecisionPass && cpuTasks.length > 0) {
-            parts.push('导出含 CPU 精确通道时略有浮动');
+            parts.push('导出含 CPU 精确处理时略有浮动');
           }
           setSizePreview({
             loading: false,
@@ -266,9 +287,9 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         }
 
         if (format === 'gif') {
-          const rendered = onRequestImageData(scale, resizeOpts);
-          if (cancelled || !rendered) return;
-          const singlePng = await imageDataToBlob(rendered.imageData, 'png', 1);
+          const imgData = getCachedOrRenderImageData();
+          if (cancelled || !imgData) return;
+          const singlePng = await imageDataToBlob(imgData, 'png', 1);
           if (cancelled) return;
           const totalFrames = Math.max(2, Math.round(clipDurationSec * gifFps));
           // GIF LZW compresses 8-bit indexed frames roughly 0.45..0.85x of single RGB PNG entropy
@@ -343,6 +364,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
 
   const handleExport = async () => {
     setBusy(true);
+    onBusyChange?.(true);
     setResultMsg(null);
     setProgress(null);
 
@@ -409,18 +431,28 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           nodes,
           opts,
           (ratio, label) => setProgress({ ratio, label }),
-          sourceVideoEl
+          sourceVideoEl,
+          {
+            sampleCanvasFrameAt: onSampleCanvasFrameAt,
+            beginVideoExport: onBeginVideoExport,
+            endVideoExport: onEndVideoExport,
+          }
         );
         const audioNote = res.audioIncluded ? '，含音轨' : '';
+        const speedNote =
+          res.encoderLabel && typeof res.elapsedMs === 'number'
+            ? ` · ${res.encoderLabel} ${(res.elapsedMs / 1000).toFixed(2)}s`
+            : '';
         const fbNote = res.fallbackNote ? `（${res.fallbackNote}）` : '';
         setResultMsg(
-          `已保存视频至${res.locationLabel}：${res.filename}（${res.width}×${res.height}，${res.frameCount} 帧 @ ${videoContainerFps}fps${audioNote}，${formatBytes(res.bytes)}）${fbNote}`
+          `已保存视频至${res.locationLabel}：${res.filename}（${res.width}×${res.height}，${res.frameCount} 帧 @ ${videoContainerFps}fps${audioNote}，${formatBytes(res.bytes)}${speedNote}）${fbNote}`
         );
       }
     } catch (err) {
       setResultMsg(`导出失败: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setBusy(false);
+      onBusyChange?.(false);
     }
   };
 

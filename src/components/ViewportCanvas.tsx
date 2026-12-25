@@ -26,9 +26,18 @@ export type ActiveMediaSource =
   | { kind: 'image'; element: HTMLImageElement | HTMLCanvasElement; info: MediaInfo }
   | { kind: 'gif'; gif: DecodedGif; info: MediaInfo }
   | { kind: 'video'; video: HTMLVideoElement; info: MediaInfo }
-  | { kind: 'demo_video'; canvas: HTMLCanvasElement; info: MediaInfo };
+  | { kind: 'demo_video'; canvas: HTMLCanvasElement; info: MediaInfo }
+  | {
+      kind: 'camera';
+      video: HTMLVideoElement;
+      stream: MediaStream;
+      facingMode: 'user' | 'environment';
+      mirror: boolean;
+      info: MediaInfo;
+    };
 
 export interface ViewportHandle {
+  getCanvasElement: () => HTMLCanvasElement | null;
   renderExportImageData: (
     scale: number,
     resizeOpts?: ExportResizeOptions
@@ -50,20 +59,30 @@ export interface ViewportHandle {
   } | null;
   renderPresetThumbnail: (
     nodes: FilterNodeConfig[],
-    workingCanvas: HTMLCanvasElement
+    workingCanvas: HTMLCanvasElement,
+    sourceKey?: string
   ) => { imageData: ImageData; width: number; height: number } | null;
   resetTemporalForExport: () => void;
+  beginVideoExport: () => void;
+  endVideoExport: () => void;
   sampleFrameAt: (
     timeSec: number,
     scale: number,
     resizeOpts?: ExportResizeOptions
   ) => Promise<{ imageData: ImageData; width: number; height: number } | null>;
+  sampleCanvasFrameAt: (
+    timeSec: number,
+    scale: number,
+    resizeOpts?: ExportResizeOptions,
+    opts?: { noSeek?: boolean; evenDimensions?: boolean }
+  ) => Promise<{ canvas: HTMLCanvasElement; width: number; height: number } | null>;
 }
 
 interface ViewportCanvasProps {
   nodes: FilterNodeConfig[];
   previewNodes?: FilterNodeConfig[] | null;
   globalMix?: number;
+  interactiveDragging?: boolean;
   mediaSource: ActiveMediaSource | null;
   zoomMode: ZoomMode;
   onZoomModeChange: (zoom: ZoomMode) => void;
@@ -72,6 +91,14 @@ interface ViewportCanvasProps {
   onSelectSample: (pattern: SamplePatternId) => void;
   onStatsChange?: (stats: RenderStats) => void;
   layout: ResolvedLayout;
+  cameraRecording?: boolean;
+  cameraRecSec?: number;
+  cameraFlashSeq?: number;
+  onCameraShutter?: () => void;
+  onCameraToggleRecord?: () => void;
+  onCameraSwitchFacing?: () => void;
+  onCameraToggleMirror?: () => void;
+  onCameraStop?: () => void;
 }
 
 function pickGifFrameIndex(gif: DecodedGif, timeSec: number): number {
@@ -100,6 +127,7 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
     nodes,
     previewNodes = null,
     globalMix = 1.0,
+    interactiveDragging = false,
     mediaSource,
     zoomMode,
     onZoomModeChange,
@@ -108,6 +136,14 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
     onSelectSample,
     onStatsChange,
     layout,
+    cameraRecording = false,
+    cameraRecSec = 0,
+    cameraFlashSeq = 0,
+    onCameraShutter,
+    onCameraToggleRecord,
+    onCameraSwitchFacing,
+    onCameraToggleMirror,
+    onCameraStop,
   },
   ref
 ) {
@@ -120,6 +156,11 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
   nodesRef.current = effectiveNodes;
   const globalMixRef = useRef<number>(globalMix);
   globalMixRef.current = previewNodes ? 1.0 : globalMix;
+  const interactiveDraggingRef = useRef<boolean>(interactiveDragging);
+  interactiveDraggingRef.current = interactiveDragging;
+  const lastExecutedSigRef = useRef<string>('');
+  const lastExecutedMetricsRef = useRef<{ width: number; height: number; passCount: number } | null>(null);
+  const glErrCheckCounterRef = useRef<number>(0);
   const mediaSourceRef = useRef<ActiveMediaSource | null>(mediaSource);
   mediaSourceRef.current = mediaSource;
 
@@ -184,6 +225,43 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
   isPlayingRef.current = isPlaying;
   const lastGifFrameRef = useRef(-1);
   const videoFrameDirtyRef = useRef(true);
+  const videoFrameSeqRef = useRef(0);
+  const renderedVideoSeqRef = useRef(-1);
+  const exportingRef = useRef(false);
+  const mirrorCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const uploadCameraFrame = useCallback(
+    (
+      renderer: PipelineRenderer,
+      ms: Extract<ActiveMediaSource, { kind: 'camera' }>,
+      resetTemporal: boolean
+    ) => {
+      const w = ms.video.videoWidth || ms.info.width || 640;
+      const h = ms.video.videoHeight || ms.info.height || 480;
+      if (ms.mirror) {
+        let mc = mirrorCanvasRef.current;
+        if (!mc) {
+          mc = document.createElement('canvas');
+          mirrorCanvasRef.current = mc;
+        }
+        if (mc.width !== w || mc.height !== h) {
+          mc.width = w;
+          mc.height = h;
+        }
+        const mctx = mc.getContext('2d');
+        if (mctx) {
+          mctx.save();
+          mctx.setTransform(-1, 0, 0, 1, w, 0);
+          mctx.drawImage(ms.video, 0, 0, w, h);
+          mctx.restore();
+          renderer.setSource(mc, w, h, resetTemporal);
+          return;
+        }
+      }
+      renderer.setSource(ms.video, w, h, resetTemporal);
+    },
+    []
+  );
 
   const startTimeRef = useRef<number>(performance.now());
   const fpsAccumRef = useRef({ frames: 0, lastStamp: performance.now(), fps: 60 });
@@ -207,7 +285,8 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
   const isDynamicMedia =
     mediaSource?.kind === 'video' ||
     mediaSource?.kind === 'gif' ||
-    mediaSource?.kind === 'demo_video';
+    mediaSource?.kind === 'demo_video' ||
+    mediaSource?.kind === 'camera';
 
   const holdActive = isHoldingCompare || externalHoldCompare;
 
@@ -333,6 +412,10 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
     setPlayTimeSec(0);
     lastGifFrameRef.current = -1;
     videoFrameDirtyRef.current = true;
+    videoFrameSeqRef.current += 1;
+    renderedVideoSeqRef.current = -1;
+    lastExecutedSigRef.current = '';
+    lastExecutedMetricsRef.current = null;
     setIsPlaying(true);
 
     try {
@@ -353,6 +436,12 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
           renderer.setSource(mediaSource.video, mediaSource.info.width, mediaSource.info.height, true);
         }
         mediaSource.video.play().catch(() => {});
+      } else if (mediaSource.kind === 'camera') {
+        renderer.resetTemporalHistory();
+        if (mediaSource.video.readyState >= 2) {
+          uploadCameraFrame(renderer, mediaSource, true);
+        }
+        mediaSource.video.play().catch(() => {});
       }
     } catch (err) {
       if (err instanceof WebGLContextLostError || renderer.ctx.isContextLost()) {
@@ -364,9 +453,9 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
     }
   }, [mediaSource, rendererReadyRev]);
 
-  // P0 #5: Use requestVideoFrameCallback when available so video only uploads on real decoded frames
+  // P0 #5: Use requestVideoFrameCallback when available so video/camera only uploads on real decoded frames
   useEffect(() => {
-    if (mediaSource?.kind !== 'video') return;
+    if (mediaSource?.kind !== 'video' && mediaSource?.kind !== 'camera') return;
     const vid = mediaSource.video as HTMLVideoElement & {
       requestVideoFrameCallback?: (cb: () => void) => number;
       cancelVideoFrameCallback?: (id: number) => void;
@@ -378,6 +467,7 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
     const onVideoFrame = () => {
       if (!alive) return;
       videoFrameDirtyRef.current = true;
+      videoFrameSeqRef.current += 1;
       handle = vid.requestVideoFrameCallback!(onVideoFrame);
     };
     handle = vid.requestVideoFrameCallback(onVideoFrame);
@@ -463,18 +553,47 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
       }
 
       const currentNodes = nodesRef.current;
-      let chain: ReturnType<PipelineRenderer['executeChain']>;
+      let chainW: number;
+      let chainH: number;
+      let passCount: number;
       try {
-        chain = renderer.executeChain(
-          currentNodes,
-          timeSeconds,
-          recordHistory,
-          undefined,
-          globalMixRef.current
-        );
+        const isAnimated = renderer.hasAnimatedNode(currentNodes);
+        const proxyCap =
+          interactiveDraggingRef.current && Math.max(ms.info.width, ms.info.height) > 1600
+            ? 1440
+            : null;
+        renderer.setInteractiveProxyDim(proxyCap);
+
+        // Present-only fast path: skip full multi-pass executeChain when ONLY compare/split/zoom changed on static media!
+        const chainSig =
+          !isDynamicMedia && !isAnimated
+            ? `${rendererReadyRev}:${shaderRegistryRev}:${ms.info.name}:${ms.info.width}x${ms.info.height}:${proxyCap ?? 'full'}:${globalMixRef.current}:${JSON.stringify(currentNodes)}`
+            : '';
+
+        let ranExecute = false;
+        if (chainSig && chainSig === lastExecutedSigRef.current && lastExecutedMetricsRef.current) {
+          chainW = lastExecutedMetricsRef.current.width;
+          chainH = lastExecutedMetricsRef.current.height;
+          passCount = lastExecutedMetricsRef.current.passCount;
+        } else {
+          const chain = renderer.executeChain(
+            currentNodes,
+            timeSeconds,
+            recordHistory,
+            undefined,
+            globalMixRef.current
+          );
+          chainW = chain.width;
+          chainH = chain.height;
+          passCount = chain.passCount;
+          lastExecutedSigRef.current = chainSig;
+          lastExecutedMetricsRef.current = { width: chainW, height: chainH, passCount };
+          ranExecute = true;
+        }
+
         const { pixelScale } = computeAndApplyCanvasMetrics(
-          chain.width,
-          chain.height,
+          chainW,
+          chainH,
           ms.info.width,
           ms.info.height
         );
@@ -490,9 +609,11 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
           compareTarget: hasSnapshot ? compareTarget : 'original',
         });
 
-        const glErr = renderer.ctx.gl.getError();
-        if (glErr === 0x9242 || renderer.ctx.isContextLost()) {
-          // 0x9242 = GL_CONTEXT_LOST_WEBGL -> recover cleanly instead of showing fatal error
+        // Avoid synchronous gl.getError() GPU command-buffer flush stall on every 60fps frame;
+        // check on new chain executions & periodically every 60 frames instead.
+        glErrCheckCounterRef.current += 1;
+        const shouldCheckGlErr = ranExecute || glErrCheckCounterRef.current % 60 === 0;
+        if (renderer.ctx.isContextLost()) {
           contextLostRef.current = true;
           setContextLost(true);
           window.clearTimeout(recoveryTimerRef.current);
@@ -503,8 +624,22 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
           }, 600);
           return;
         }
-        if (glErr !== 0) {
-          setEngineError(`WebGL 运行时错误: 0x${glErr.toString(16)}`);
+        if (shouldCheckGlErr) {
+          const glErr = renderer.ctx.gl.getError();
+          if (glErr === 0x9242) {
+            contextLostRef.current = true;
+            setContextLost(true);
+            window.clearTimeout(recoveryTimerRef.current);
+            recoveryTimerRef.current = window.setTimeout(() => {
+              if (contextLostRef.current && document.visibilityState === 'visible') {
+                triggerHardCanvasRecovery();
+              }
+            }, 600);
+            return;
+          }
+          if (glErr !== 0) {
+            setEngineError(`WebGL 运行时错误: 0x${glErr.toString(16)}`);
+          }
         }
 
         const acc = fpsAccumRef.current;
@@ -517,17 +652,17 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
         }
 
         // P0 #1: Throttle React telemetry updates to <= 4Hz (or immediately when geometry/passCount changes)
-        const sig = `${ms.info.width}x${ms.info.height}:${chain.width}x${chain.height}:${chain.passCount}:${pixelScale}:${dpr}`;
+        const sig = `${ms.info.width}x${ms.info.height}:${chainW}x${chainH}:${passCount}:${pixelScale}:${dpr}`;
         if (sig !== lastStatsSigRef.current || now - lastStatsEmitRef.current >= 250) {
           lastStatsSigRef.current = sig;
           lastStatsEmitRef.current = now;
           const nextStats: RenderStats = {
             fps: acc.fps,
-            passCount: chain.passCount,
+            passCount,
             inputWidth: ms.info.width,
             inputHeight: ms.info.height,
-            outputWidth: chain.width,
-            outputHeight: chain.height,
+            outputWidth: chainW,
+            outputHeight: chainH,
             canvasBackingWidth: canvas.width,
             canvasBackingHeight: canvas.height,
             dpr,
@@ -578,17 +713,22 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
     let lastUiTimeSync = lastNow;
 
     const hasRVFC =
-      mediaSource.kind === 'video' &&
+      (mediaSource.kind === 'video' || mediaSource.kind === 'camera') &&
       typeof (mediaSource.video as HTMLVideoElement & { requestVideoFrameCallback?: unknown })
         .requestVideoFrameCallback === 'function';
 
     const tick = (now: number) => {
       if (!alive) return;
+      if (exportingRef.current) {
+        if (shouldLoop) rafId = requestAnimationFrame(tick);
+        return;
+      }
       const dt = Math.min(0.1, Math.max(0, (now - lastNow) * 0.001));
       lastNow = now;
 
       let mediaClock = (now - startTimeRef.current) * 0.001;
       const ms = mediaSourceRef.current;
+      let skipRedundantVideoFrame = false;
 
       if (ms?.kind === 'demo_video') {
         const dur = ms.info.durationSec ?? 6;
@@ -606,6 +746,8 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
           if (fIdx !== lastGifFrameRef.current) {
             renderer.setSource(ms.gif.frames[fIdx].canvas, ms.info.width, ms.info.height, false);
             lastGifFrameRef.current = fIdx;
+          } else if (!animatedShader) {
+            skipRedundantVideoFrame = true;
           }
         }
         mediaClock = playTimeRef.current;
@@ -614,10 +756,33 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
           if (isPlayingRef.current || videoFrameDirtyRef.current) {
             renderer.setSource(ms.video, ms.info.width, ms.info.height, false);
             videoFrameDirtyRef.current = false;
+            renderedVideoSeqRef.current = videoFrameSeqRef.current;
           }
+        } else if (
+          hasRVFC &&
+          !animatedShader &&
+          renderedVideoSeqRef.current === videoFrameSeqRef.current &&
+          lastExecutedSigRef.current !== ''
+        ) {
+          // Skip redundant 60Hz GPU passes between 24/30fps decoded video frames
+          skipRedundantVideoFrame = true;
         }
         playTimeRef.current = ms.video.currentTime || 0;
         mediaClock = playTimeRef.current;
+      } else if (ms?.kind === 'camera') {
+        if (ms.video.readyState >= 2 && (!hasRVFC || videoFrameDirtyRef.current)) {
+          uploadCameraFrame(renderer, ms, false);
+          videoFrameDirtyRef.current = false;
+          renderedVideoSeqRef.current = videoFrameSeqRef.current;
+        } else if (
+          hasRVFC &&
+          !animatedShader &&
+          renderedVideoSeqRef.current === videoFrameSeqRef.current &&
+          lastExecutedSigRef.current !== ''
+        ) {
+          skipRedundantVideoFrame = true;
+        }
+        mediaClock = (now - startTimeRef.current) * 0.001;
       }
 
       if (isDynamicMedia && now - lastUiTimeSync >= 120) {
@@ -625,7 +790,9 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
         lastUiTimeSync = now;
       }
 
-      renderSingleFrame(mediaClock, isDynamicMedia && isPlayingRef.current);
+      if (!skipRedundantVideoFrame) {
+        renderSingleFrame(mediaClock, isDynamicMedia && isPlayingRef.current);
+      }
 
       if (shouldLoop) {
         rafId = requestAnimationFrame(tick);
@@ -637,7 +804,7 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
       alive = false;
       cancelAnimationFrame(rafId);
     };
-  }, [effectiveNodes, globalMix, mediaSource, isDynamicMedia, isPlaying, renderSingleFrame, rendererReadyRev, shaderRegistryRev]);
+  }, [effectiveNodes, globalMix, interactiveDragging, mediaSource, isDynamicMedia, isPlaying, renderSingleFrame, rendererReadyRev, shaderRegistryRev]);
 
   const handleTogglePlay = () => {
     const ms = mediaSourceRef.current;
@@ -698,6 +865,7 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
   useImperativeHandle(
     ref,
     () => ({
+      getCanvasElement: () => canvasRef.current,
       renderExportImageData: (scale: number, resizeOpts?: ExportResizeOptions) => {
         const renderer = rendererRef.current;
         const ms = mediaSourceRef.current;
@@ -726,7 +894,11 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
           globalMixRef.current
         );
       },
-      renderPresetThumbnail: (presetNodes: FilterNodeConfig[], workingCanvas: HTMLCanvasElement) => {
+      renderPresetThumbnail: (
+        presetNodes: FilterNodeConfig[],
+        workingCanvas: HTMLCanvasElement,
+        sourceKey?: string
+      ) => {
         const renderer = rendererRef.current;
         if (!renderer || contextLostRef.current || renderer.ctx.isContextLost()) return null;
         return renderer.renderThumbnailToImageData(
@@ -734,11 +906,36 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
           workingCanvas,
           workingCanvas.width,
           workingCanvas.height,
-          420
+          420,
+          sourceKey
         );
       },
       resetTemporalForExport: () => {
         rendererRef.current?.resetTemporalHistory();
+      },
+      beginVideoExport: () => {
+        exportingRef.current = true;
+        rendererRef.current?.resetTemporalHistory();
+      },
+      endVideoExport: () => {
+        exportingRef.current = false;
+        lastExecutedSigRef.current = '';
+        videoFrameDirtyRef.current = true;
+        renderedVideoSeqRef.current = -1;
+        const renderer = rendererRef.current;
+        const ms = mediaSourceRef.current;
+        if (renderer && ms && !renderer.ctx.isContextLost()) {
+          try {
+            if (ms.kind === 'image') {
+              renderer.setSource(ms.element, ms.info.width, ms.info.height, false);
+            } else if (ms.kind === 'video' && ms.video.readyState >= 2) {
+              renderer.setSource(ms.video, ms.info.width, ms.info.height, false);
+            }
+          } catch {
+            // ignore restore errors if context is mid-recovery
+          }
+        }
+        renderSingleFrame(playTimeRef.current, false);
       },
       sampleFrameAt: async (timeSec: number, scale: number, resizeOpts?: ExportResizeOptions) => {
         const renderer = rendererRef.current;
@@ -755,17 +952,22 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
           renderer.setSource(ms.gif.frames[idx].canvas, ms.info.width, ms.info.height, false);
         } else if (ms.kind === 'video') {
           const dur = Math.max(0.1, ms.video.duration || ms.info.durationSec || 3);
-          const targetT = timeSec % dur;
-          ms.video.pause();
-          await new Promise<void>((resolve) => {
-            const onSeeked = () => {
-              ms.video.removeEventListener('seeked', onSeeked);
-              resolve();
-            };
-            ms.video.addEventListener('seeked', onSeeked, { once: true });
-            ms.video.currentTime = targetT;
-            setTimeout(resolve, 180);
-          });
+          const targetT = Math.min(Math.max(0, timeSec), Math.max(0, dur - 0.004));
+          if (!ms.video.paused) ms.video.pause();
+          if (Math.abs((ms.video.currentTime || 0) - targetT) > 0.002) {
+            await new Promise<void>((resolve) => {
+              let settled = false;
+              const done = () => {
+                if (settled) return;
+                settled = true;
+                ms.video.removeEventListener('seeked', done);
+                resolve();
+              };
+              ms.video.addEventListener('seeked', done, { once: true });
+              ms.video.currentTime = targetT;
+              setTimeout(done, 150);
+            });
+          }
           if (ms.video.readyState >= 2) {
             renderer.setSource(ms.video, ms.info.width, ms.info.height, false);
           }
@@ -779,8 +981,61 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
           globalMixRef.current
         );
       },
+      sampleCanvasFrameAt: async (
+        timeSec: number,
+        scale: number,
+        resizeOpts?: ExportResizeOptions,
+        opts?: { noSeek?: boolean; evenDimensions?: boolean }
+      ) => {
+        const renderer = rendererRef.current;
+        const ms = mediaSourceRef.current;
+        if (!renderer || !ms || renderer.ctx.isContextLost()) return null;
+
+        if (ms.kind === 'demo_video') {
+          const dur = ms.info.durationSec ?? 6;
+          const t = timeSec % dur;
+          renderMotionDemoFrame(ms.canvas, t);
+          renderer.setSource(ms.canvas, ms.info.width, ms.info.height, false);
+        } else if (ms.kind === 'gif') {
+          const idx = pickGifFrameIndex(ms.gif, timeSec);
+          renderer.setSource(ms.gif.frames[idx].canvas, ms.info.width, ms.info.height, false);
+        } else if (ms.kind === 'video') {
+          if (!opts?.noSeek) {
+            const dur = Math.max(0.1, ms.video.duration || ms.info.durationSec || 3);
+            const targetT = Math.min(Math.max(0, timeSec), Math.max(0, dur - 0.004));
+            if (!ms.video.paused) ms.video.pause();
+            if (Math.abs((ms.video.currentTime || 0) - targetT) > 0.002) {
+              await new Promise<void>((resolve) => {
+                let settled = false;
+                const done = () => {
+                  if (settled) return;
+                  settled = true;
+                  ms.video.removeEventListener('seeked', done);
+                  resolve();
+                };
+                ms.video.addEventListener('seeked', done, { once: true });
+                ms.video.currentTime = targetT;
+                setTimeout(done, 150);
+              });
+            }
+          }
+          if (ms.video.readyState >= 2) {
+            renderer.setSource(ms.video, ms.info.width, ms.info.height, false);
+          }
+        }
+
+        return renderer.renderToCanvasFrame(
+          nodes,
+          timeSec,
+          scale,
+          true,
+          resizeOpts,
+          globalMixRef.current,
+          opts?.evenDimensions ?? true
+        );
+      },
     }),
-    [isDynamicMedia, nodes]
+    [isDynamicMedia, nodes, renderSingleFrame]
   );
 
   const clearLongPress = () => {
@@ -985,6 +1240,21 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
           )}
           {previewNodes && !holdActive && (
             <div className="compare-badge preview-badge">悬停预览</div>
+          )}
+
+          {mediaSource?.kind === 'camera' && (
+            <div className={`camera-live-badge ${cameraRecording ? 'is-recording' : ''}`}>
+              <span className="camera-rec-dot" aria-hidden="true" />
+              {cameraRecording
+                ? `REC ${String(Math.floor(cameraRecSec / 60)).padStart(2, '0')}:${String(
+                    Math.floor(cameraRecSec % 60)
+                  ).padStart(2, '0')}`
+                : 'LIVE 取景器'}
+            </div>
+          )}
+
+          {mediaSource?.kind === 'camera' && cameraFlashSeq > 0 && (
+            <div key={cameraFlashSeq} className="camera-flash-overlay" aria-hidden="true" />
           )}
         </div>
 
@@ -1193,8 +1463,54 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
         )}
       </div>
 
-      {/* Dynamic Media Playback Bar */}
-      {isDynamicMedia && (
+      {/* Live Retro Camera Viewfinder Controls */}
+      {mediaSource?.kind === 'camera' && (
+        <div className="camera-hud-bar" role="toolbar" aria-label="复古相机实拍控制">
+          <button
+            type="button"
+            className="vp-btn"
+            onClick={onCameraSwitchFacing}
+            title="切换前置/后置摄像头"
+          >
+            ⇄ {mediaSource.facingMode === 'user' ? '切后摄' : '切前摄'}
+          </button>
+          <button
+            type="button"
+            className={`vp-btn ${mediaSource.mirror ? 'active' : ''}`}
+            onClick={onCameraToggleMirror}
+            title="水平镜像预览与成片"
+          >
+            ↔ 镜像
+          </button>
+          <button
+            type="button"
+            className="camera-shutter-btn"
+            onClick={onCameraShutter}
+            title="按下快门：按当前复古滤镜链直拍保存 PNG"
+          >
+            ● 快门拍照
+          </button>
+          <button
+            type="button"
+            className={`vp-btn camera-rec-btn ${cameraRecording ? 'recording' : ''}`}
+            onClick={onCameraToggleRecord}
+            title={cameraRecording ? '停止录像并保存' : '按当前滤镜链实时录像'}
+          >
+            {cameraRecording ? '⏹ 停录保存' : '● 录像'}
+          </button>
+          <button
+            type="button"
+            className="vp-btn"
+            onClick={onCameraStop}
+            title="关闭摄像头并返回原媒体"
+          >
+            ✕ 退出
+          </button>
+        </div>
+      )}
+
+      {/* Dynamic Media Playback Bar (hidden during live camera feed) */}
+      {isDynamicMedia && mediaSource?.kind !== 'camera' && (
         <div className="playback-bar">
           <button
             type="button"

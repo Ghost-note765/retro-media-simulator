@@ -1,6 +1,6 @@
 import type { ExifCaptureDate } from '../engine/ExifReader';
 
-export type MediaKind = 'image' | 'gif' | 'video' | 'demo_video';
+export type MediaKind = 'image' | 'gif' | 'video' | 'demo_video' | 'camera';
 
 export interface MediaInfo {
   name: string;

@@ -2240,6 +2240,294 @@
           }
         }
       ]
+    },
+    {
+      "presetId": "wet_plate_tintype",
+      "name": "湿版火棉胶 / 锡版相片",
+      "category": "camera",
+      "era": "early_90s",
+      "yearLabel": "1865",
+      "description": "19 世纪正色蓝敏卤化银乳剂（红唇深沉、蓝天爆白）、手浇火棉胶四角流挂残边与冷铁锡版银盐反差",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "wp_n1",
+          "shaderId": "camera_wet_plate",
+          "label": "湿版火棉胶 / 锡版",
+          "stage": "sensor",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "plateType": "tintype",
+            "orthoStrength": 0.92,
+            "contrast": 1.18,
+            "pourEdge": 0.68,
+            "flowMarks": 0.45,
+            "grain": 0.28
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "vfd_hi_fi_1986",
+      "name": "80s 音响真空荧光屏 (VFD)",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1986",
+      "description": "80–90 年代 Hi-Fi 功放与录像机青蓝真空荧光管：ZnO:Zn 505nm 青蓝点阵、高光红橙峰值段、金属栅网与熏黑玻璃反光",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "vfd_n1",
+          "shaderId": "display_vfd_screen",
+          "label": "VFD 青蓝真空荧光屏",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "phosphorMode": "hifi_cyan_peak",
+            "cellPx": 5.5,
+            "steps": 8,
+            "glow": 0.52,
+            "gridMesh": 0.55,
+            "contrast": 1.25,
+            "glassSheen": 0.25
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "starburst_cross_1988",
+      "name": "昭和/港片十字星芒镜",
+      "category": "special",
+      "era": "early_90s",
+      "yearLabel": "1988",
+      "description": "80–90 年代经典前置十字蚀刻镜：夜景灯光/高光点拉出 4 芒或 6 芒衍射星芒与细微棱镜色散，底图零模糊",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "sb_n1",
+          "shaderId": "optics_starburst_cross",
+          "label": "物理十字星芒衍射镜",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "spikeCount": "4pt",
+            "threshold": 0.72,
+            "intensity": 1.05,
+            "rayLength": 44,
+            "angleDeg": 45,
+            "dispersion": 0.42,
+            "coreGlow": 0.35
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "satellite_fm_downlink",
+      "name": "模拟卫星 FM 下行雪花",
+      "category": "degradation",
+      "era": "early_90s",
+      "yearLabel": "1991",
+      "description": "90 年代大锅盖模拟卫星电视雨衰信号：FM 鉴频门限击穿爆发的黑白水平拖尾尖峰（Sparklies）、色度雪花与行同步抖动",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "sat_n1",
+          "shaderId": "ntsc_composite",
+          "label": "模拟广播色度带宽限制",
+          "stage": "compression",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "lumaBandwidth": 0.84,
+            "chromaBandwidth": 0.36,
+            "chromaBleed": 0.32,
+            "dotCrawl": 0.16,
+            "edgeRinging": 0.18,
+            "chromaPhase": 0.0,
+            "animated": false
+          }
+        },
+        {
+          "id": "sat_n2",
+          "shaderId": "signal_satellite_fm",
+          "label": "卫星 FM 下行雪花 (Sparklies)",
+          "stage": "compression",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "rainFade": 0.52,
+            "tailLength": 1.1,
+            "chromaNoise": 0.36,
+            "syncJitter": 0.3,
+            "dispersalFlicker": 0.22,
+            "seed": 12,
+            "animated": true
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "sgenpt_genesis_mix",
+      "name": "世嘉 MD 伪透明去网纹 (SGENPT)",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1992",
+      "description": "320×224 世嘉 MD 9-bit 抖动像素经 Hyllian SGENPT-MIX 定向融合：只化开棋盘格与竖条伪透明，死守主体锐边（可开关对比）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "md_n1",
+          "shaderId": "downsample",
+          "label": "MD 320×224 硬件分辨率",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "targetWidth": 320,
+            "targetHeight": 224,
+            "lockAspect": true,
+            "filterMode": "nearest"
+          }
+        },
+        {
+          "id": "md_n2",
+          "shaderId": "quantize_dither",
+          "label": "MD 9-bit 棋盘抖动",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "colorMode": "bitdepth",
+            "bitDepth": 3,
+            "ditherMode": "bayer4x4",
+            "ditherStrength": 0.85
+          }
+        },
+        {
+          "id": "md_n3",
+          "shaderId": "pixel_sgenpt_mix",
+          "label": "SGENPT-MIX 伪透明融合",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "blendOption": "both",
+            "blendLevel": 0.9,
+            "edgeGuard": 0.55,
+            "linearGamma": true
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "analog_tape_glitch",
+      "name": "模拟磁带行撕裂与色漂",
+      "category": "degradation",
+      "era": "early_90s",
+      "yearLabel": "1993",
+      "description": "移植经典 KinoGlitch AnalogGlitch：按扫描行触发水平撕裂、正弦色度滞后漂移、磁头横抖与垂直同步跳帧",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "ag_n1",
+          "shaderId": "signal_analog_glitch",
+          "label": "模拟行撕裂与色漂",
+          "stage": "compression",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "scanLineJitter": 0.34,
+            "colorDrift": 0.38,
+            "verticalJump": 0.06,
+            "horizontalShake": 0.08,
+            "seed": 18,
+            "animated": true
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "scale2x_epx_1996",
+      "name": "Scale2x / EPX 像素圆润化",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1996",
+      "description": "90 年代经典模拟器 EPX / AdvMAME2x 锐利倍线：零模糊修整阶梯像素斜边（支持切 Scale3x 3×3 九宫格规则）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "epx_n1",
+          "shaderId": "downsample",
+          "label": "低清像素底图 280×210",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "targetWidth": 280,
+            "targetHeight": 210,
+            "lockAspect": true,
+            "filterMode": "nearest"
+          }
+        },
+        {
+          "id": "epx_n2",
+          "shaderId": "quantize_dither",
+          "label": "15-bit 复古色阶",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "colorMode": "bitdepth",
+            "bitDepth": 5,
+            "ditherMode": "none",
+            "ditherStrength": 0.0
+          }
+        },
+        {
+          "id": "epx_n3",
+          "shaderId": "pixel_scale2x_epx",
+          "label": "Scale2x / EPX 锐利斜边放大",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "scaleMode": "scale2x",
+            "tolerance": 0.1
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "led_wall_pitch",
+      "name": "实拍 LED 大屏摩尔纹",
+      "category": "display",
+      "era": "late_2000s",
+      "yearLabel": "2008",
+      "description": "相机翻拍演唱会/商场 LED 墙实感：SMD 竖条三色晶粒（可切户外 DIP 圆形灯珠）、黑胶面罩、箱体接缝与卷帘快门 PWM 暗条",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "led_n1",
+          "shaderId": "display_led_wall",
+          "label": "LED 大屏点距与 PWM 暗条",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "ledLayout": "smd",
+            "pitchPx": 5.5,
+            "maskDarkness": 0.78,
+            "pwmBand": 0.45,
+            "pwmFreq": 11,
+            "cabinetGrid": 0.28,
+            "lowGreyBreakup": 0.42,
+            "animated": false
+          }
+        }
+      ]
     }
   ]
 }

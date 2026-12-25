@@ -63,12 +63,20 @@ function findNearestIndex(r: number, g: number, b: number, pal: Uint8Array): num
   return bestIdx;
 }
 
-function quantizeFrameToIndices(
-  imageData: ImageData,
+export interface GifRawFrame {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+  delayCs: number;
+}
+
+function quantizeRawToIndices(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
   pal: Uint8Array,
   dither: boolean
 ): Uint8Array {
-  const { width, height, data } = imageData;
   const len = width * height;
   const indices = new Uint8Array(len);
 
@@ -174,21 +182,39 @@ function lzwEncode(indices: Uint8Array, minCodeSize = 8): Uint8Array {
   return new Uint8Array(outBytes);
 }
 
-export function encodeAnimatedGif(
-  frames: GifEncodeFrame[],
+export function encodeAnimatedGifBytes(
+  frames: GifRawFrame[],
   width: number,
   height: number,
-  dither = true
-): Blob {
+  dither = true,
+  onFrameProgress?: (done: number, total: number) => void
+): Uint8Array<ArrayBuffer> {
   if (frames.length === 0) throw new Error('没有可编码的 GIF 帧。');
   const pal = build256Palette();
-  const out: number[] = [];
 
+  let cap = Math.max(4096, Math.round(width * height * frames.length * 0.45) + 2048);
+  let buf = new Uint8Array(new ArrayBuffer(cap));
+  let pos = 0;
+
+  const ensure = (extra: number) => {
+    if (pos + extra <= cap) return;
+    while (pos + extra > cap) cap *= 2;
+    const next = new Uint8Array(new ArrayBuffer(cap));
+    next.set(buf.subarray(0, pos));
+    buf = next;
+  };
+  const pushByte = (b: number) => {
+    ensure(1);
+    buf[pos++] = b & 0xff;
+  };
   const writeStr = (s: string) => {
-    for (let i = 0; i < s.length; i++) out.push(s.charCodeAt(i));
+    ensure(s.length);
+    for (let i = 0; i < s.length; i++) buf[pos++] = s.charCodeAt(i);
   };
   const writeU16 = (v: number) => {
-    out.push(v & 0xff, (v >> 8) & 0xff);
+    ensure(2);
+    buf[pos++] = v & 0xff;
+    buf[pos++] = (v >> 8) & 0xff;
   };
 
   // Header
@@ -197,48 +223,83 @@ export function encodeAnimatedGif(
   // Logical Screen Descriptor (Global Color Table 256 colors -> packed 0xF7)
   writeU16(width);
   writeU16(height);
-  out.push(0xf7, 0x00, 0x00);
+  pushByte(0xf7);
+  pushByte(0x00);
+  pushByte(0x00);
 
   // Global Color Table (768 bytes)
-  for (let i = 0; i < pal.length; i++) out.push(pal[i]);
+  ensure(pal.length);
+  buf.set(pal, pos);
+  pos += pal.length;
 
   // NETSCAPE 2.0 Application Extension (infinite loop)
-  out.push(0x21, 0xff, 0x0b);
+  pushByte(0x21);
+  pushByte(0xff);
+  pushByte(0x0b);
   writeStr('NETSCAPE2.0');
-  out.push(0x03, 0x01, 0x00, 0x00, 0x00);
+  pushByte(0x03);
+  pushByte(0x01);
+  pushByte(0x00);
+  pushByte(0x00);
+  pushByte(0x00);
 
-  for (const frame of frames) {
+  for (let fIdx = 0; fIdx < frames.length; fIdx++) {
+    const frame = frames[fIdx];
     const delayCs = Math.max(2, Math.min(65535, Math.round(frame.delayCs)));
     // Graphic Control Extension
-    out.push(0x21, 0xf9, 0x04, 0x04); // disposal = 1 (do not dispose), no transparency
+    pushByte(0x21);
+    pushByte(0xf9);
+    pushByte(0x04);
+    pushByte(0x04);
     writeU16(delayCs);
-    out.push(0x00, 0x00);
+    pushByte(0x00);
+    pushByte(0x00);
 
     // Image Descriptor
-    out.push(0x2c);
+    pushByte(0x2c);
     writeU16(0);
     writeU16(0);
     writeU16(width);
     writeU16(height);
-    out.push(0x00); // no local CT, not interlaced
+    pushByte(0x00);
 
     // LZW Image Data
-    out.push(0x08); // min code size = 8
-    const indices = quantizeFrameToIndices(frame.imageData, pal, dither);
+    pushByte(0x08);
+    const indices = quantizeRawToIndices(frame.data, width, height, pal, dither);
     const compressed = lzwEncode(indices, 8);
     let offset = 0;
     while (offset < compressed.length) {
       const chunkLen = Math.min(255, compressed.length - offset);
-      out.push(chunkLen);
-      for (let i = 0; i < chunkLen; i++) {
-        out.push(compressed[offset + i]);
-      }
+      ensure(chunkLen + 1);
+      buf[pos++] = chunkLen;
+      buf.set(compressed.subarray(offset, offset + chunkLen), pos);
+      pos += chunkLen;
       offset += chunkLen;
     }
-    out.push(0x00); // block terminator
+    pushByte(0x00);
+    onFrameProgress?.(fIdx + 1, frames.length);
   }
 
   // GIF Trailer
-  out.push(0x3b);
-  return new Blob([new Uint8Array(out)], { type: 'image/gif' });
+  pushByte(0x3b);
+  const finalBuf = new ArrayBuffer(pos);
+  const out = new Uint8Array(finalBuf);
+  out.set(buf.subarray(0, pos));
+  return out;
+}
+
+export function encodeAnimatedGif(
+  frames: GifEncodeFrame[],
+  width: number,
+  height: number,
+  dither = true
+): Blob {
+  const rawFrames: GifRawFrame[] = frames.map((f) => ({
+    data: f.imageData.data,
+    width: f.imageData.width,
+    height: f.imageData.height,
+    delayCs: f.delayCs,
+  }));
+  const bytes = encodeAnimatedGifBytes(rawFrames, width, height, dither);
+  return new Blob([bytes], { type: 'image/gif' });
 }

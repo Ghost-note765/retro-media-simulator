@@ -27,14 +27,26 @@ export class PipelineRenderer {
   private lastOutputHeight = 0;
   private lastPassCount = 0;
   private mediaTick = 0;
-  private readonly maxWorkingDim: number;
+  private readonly baseMaxWorkingDim: number;
+  private interactiveCapDim: number | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.ctx = new WebGLContext(canvas);
     this.registry = new ShaderRegistry(this.ctx.gl);
     this.temporalRing = new TemporalRingBuffer(this.ctx, 6);
     const isNarrow = typeof window !== 'undefined' && window.innerWidth < 768;
-    this.maxWorkingDim = Math.min(this.ctx.maxTextureSize, isNarrow ? 1280 : 2560);
+    this.baseMaxWorkingDim = Math.min(this.ctx.maxTextureSize, isNarrow ? 1280 : 3840);
+  }
+
+  /** Optional temporary resolution cap during active high-res slider dragging for silky 60fps feedback */
+  public setInteractiveProxyDim(capDim: number | null): void {
+    this.interactiveCapDim = capDim;
+  }
+
+  private get maxWorkingDim(): number {
+    return this.interactiveCapDim
+      ? Math.min(this.baseMaxWorkingDim, this.interactiveCapDim)
+      : this.baseMaxWorkingDim;
   }
 
   public precompileAll(): string[] {
@@ -491,6 +503,125 @@ export class PipelineRenderer {
     };
   }
 
+  private resolveExportTarget(
+    chainW: number,
+    chainH: number,
+    nodes: FilterNodeConfig[],
+    exportScale: number,
+    resizeOpts?: { maxLongEdge?: number; resizeSampling?: 'auto' | 'nearest' | 'linear' },
+    evenDimensions = false
+  ): { targetW: number; targetH: number; effectiveSampling: SamplingMode } {
+    const maxTex = this.ctx.maxTextureSize;
+    let targetW: number;
+    let targetH: number;
+
+    const customLong = resizeOpts?.maxLongEdge;
+    if (typeof customLong === 'number' && Number.isFinite(customLong) && customLong >= 16) {
+      const longEdge = Math.max(chainW, chainH, 1);
+      const ratio = customLong / longEdge;
+      targetW = Math.max(16, Math.min(maxTex, Math.round(chainW * ratio)));
+      targetH = Math.max(16, Math.min(maxTex, Math.round(chainH * ratio)));
+    } else {
+      const scale = Math.max(0.1, Math.min(4, exportScale));
+      targetW = Math.max(16, Math.min(maxTex, Math.round(chainW * scale)));
+      targetH = Math.max(16, Math.min(maxTex, Math.round(chainH * scale)));
+    }
+
+    if (evenDimensions) {
+      targetW = Math.max(16, Math.min(maxTex - (maxTex % 2), Math.round(targetW / 2) * 2));
+      targetH = Math.max(16, Math.min(maxTex - (maxTex % 2), Math.round(targetH / 2) * 2));
+    }
+
+    const isUpscalingOrSame = targetW >= chainW && targetH >= chainH;
+    let effectiveSampling: SamplingMode;
+    if (resizeOpts?.resizeSampling === 'nearest') {
+      effectiveSampling = 'nearest';
+    } else if (resizeOpts?.resizeSampling === 'linear') {
+      effectiveSampling = isUpscalingOrSame ? 'nearest' : 'linear';
+    } else if (isUpscalingOrSame) {
+      effectiveSampling = 'nearest';
+    } else {
+      const hasCrispPixelNode = nodes.some((n) => {
+        if (!n.enabled) return false;
+        const def = SHADER_DEF_MAP.get(n.shaderId);
+        return Boolean(def?.forceNearest);
+      });
+      effectiveSampling = hasCrispPixelNode ? 'nearest' : 'linear';
+    }
+
+    return { targetW, targetH, effectiveSampling };
+  }
+
+  /**
+   * Zero-copy GPU video frame export: executes the full-resolution filter chain and blits directly
+   * upright onto the WebGL2 drawing buffer (no synchronous gl.readPixels / CPU copy stall).
+   * Caller must consume the returned canvas synchronously (e.g. `new VideoFrame(canvas)` or `ctx.drawImage(canvas)`).
+   */
+  public renderToCanvasFrame(
+    nodes: FilterNodeConfig[],
+    timeSeconds: number,
+    exportScale = 1,
+    recordTemporalHistory = false,
+    resizeOpts?: { maxLongEdge?: number; resizeSampling?: 'auto' | 'nearest' | 'linear' },
+    globalMix = 1.0,
+    evenDimensions = true
+  ): { canvas: HTMLCanvasElement; width: number; height: number } {
+    const gl = this.ctx.gl;
+    const prevProxy = this.interactiveCapDim;
+    this.interactiveCapDim = null;
+    let chain: ReturnType<PipelineRenderer['executeChain']>;
+    try {
+      chain = this.executeChain(nodes, timeSeconds, recordTemporalHistory, undefined, globalMix);
+    } finally {
+      this.interactiveCapDim = prevProxy;
+    }
+
+    const { targetW, targetH, effectiveSampling } = this.resolveExportTarget(
+      chain.width,
+      chain.height,
+      nodes,
+      exportScale,
+      resizeOpts,
+      evenDimensions
+    );
+
+    const canvas = this.ctx.gl.canvas as HTMLCanvasElement;
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    const blit = this.registry.getBlitProgram();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, targetW, targetH);
+    gl.useProgram(blit.program);
+
+    this.ctx.bindTextureWithSampling(0, chain.texture, effectiveSampling);
+    this.ctx.bindTextureWithSampling(1, chain.texture, effectiveSampling);
+
+    const uProcessedTex = this.registry.getUniformLocation(blit, 'uProcessedTex');
+    if (uProcessedTex) gl.uniform1i(uProcessedTex, 0);
+    const uSourceTex = this.registry.getUniformLocation(blit, 'uSourceTex');
+    if (uSourceTex) gl.uniform1i(uSourceTex, 1);
+    const uFlipY = this.registry.getUniformLocation(blit, 'uFlipY');
+    if (uFlipY) gl.uniform1f(uFlipY, 1.0);
+    const uShowOriginal = this.registry.getUniformLocation(blit, 'uShowOriginal');
+    if (uShowOriginal) gl.uniform1i(uShowOriginal, 0);
+    const uSplitPos = this.registry.getUniformLocation(blit, 'uSplitPos');
+    if (uSplitPos) gl.uniform1f(uSplitPos, -1.0);
+    const uOutputSize = this.registry.getUniformLocation(blit, 'uOutputSize');
+    if (uOutputSize) gl.uniform2f(uOutputSize, targetW, targetH);
+
+    this.ctx.drawFullscreenTriangle();
+
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+
+    return { canvas, width: targetW, height: targetH };
+  }
+
   /**
    * Render exact offscreen output into an upright ImageData (independent of preview zoom/DPR).
    * Supports both integer pixel upscaling (1x..4x, strictly NEAREST) and aspect-locked downscaling
@@ -505,41 +636,24 @@ export class PipelineRenderer {
     globalMix = 1.0
   ): { imageData: ImageData; width: number; height: number } {
     const gl = this.ctx.gl;
-    const chain = this.executeChain(nodes, timeSeconds, recordTemporalHistory, undefined, globalMix);
-
-    const maxTex = this.ctx.maxTextureSize;
-    let targetW: number;
-    let targetH: number;
-
-    const customLong = resizeOpts?.maxLongEdge;
-    if (typeof customLong === 'number' && Number.isFinite(customLong) && customLong >= 16) {
-      const longEdge = Math.max(chain.width, chain.height, 1);
-      const ratio = customLong / longEdge;
-      targetW = Math.max(16, Math.min(maxTex, Math.round(chain.width * ratio)));
-      targetH = Math.max(16, Math.min(maxTex, Math.round(chain.height * ratio)));
-    } else {
-      const scale = Math.max(0.1, Math.min(4, exportScale));
-      targetW = Math.max(16, Math.min(maxTex, Math.round(chain.width * scale)));
-      targetH = Math.max(16, Math.min(maxTex, Math.round(chain.height * scale)));
+    // Exports ALWAYS run at full native working resolution (never interactive proxy dim)
+    const prevProxy = this.interactiveCapDim;
+    this.interactiveCapDim = null;
+    let chain: ReturnType<PipelineRenderer['executeChain']>;
+    try {
+      chain = this.executeChain(nodes, timeSeconds, recordTemporalHistory, undefined, globalMix);
+    } finally {
+      this.interactiveCapDim = prevProxy;
     }
 
-    const isUpscalingOrSame = targetW >= chain.width && targetH >= chain.height;
-    let effectiveSampling: SamplingMode;
-    if (resizeOpts?.resizeSampling === 'nearest') {
-      effectiveSampling = 'nearest';
-    } else if (resizeOpts?.resizeSampling === 'linear') {
-      effectiveSampling = isUpscalingOrSame ? 'nearest' : 'linear';
-    } else if (isUpscalingOrSame) {
-      effectiveSampling = 'nearest';
-    } else {
-      // Auto downscale: keep pixel-art / handheld chains crisp, smooth downscale for camera/print chains
-      const hasCrispPixelNode = nodes.some((n) => {
-        if (!n.enabled) return false;
-        const def = SHADER_DEF_MAP.get(n.shaderId);
-        return Boolean(def?.forceNearest);
-      });
-      effectiveSampling = hasCrispPixelNode ? 'nearest' : 'linear';
-    }
+    const { targetW, targetH, effectiveSampling } = this.resolveExportTarget(
+      chain.width,
+      chain.height,
+      nodes,
+      exportScale,
+      resizeOpts,
+      false
+    );
 
     let readSlot: FboSlot;
     if (chain.slot && targetW === chain.width && targetH === chain.height) {
@@ -592,17 +706,18 @@ export class PipelineRenderer {
     workingSource: TexImageSource,
     workingW: number,
     workingH: number,
-    thumbMaxDim = 420
+    thumbMaxDim = 420,
+    cacheKey?: string
   ): { imageData: ImageData; width: number; height: number } | null {
     const gl = this.ctx.gl;
     if (gl.isContextLost()) return null;
 
-    const thumbTex = this.ctx.uploadThumbSource(workingSource, workingW, workingH);
+    const thumbTex = this.ctx.uploadThumbSource(workingSource, workingW, workingH, cacheKey);
     const chain = this.executeChain(nodes, 0, false, {
       sourceTex: thumbTex,
       sourceW: workingW,
       sourceH: workingH,
-      maxDim: Math.min(this.maxWorkingDim, thumbMaxDim),
+      maxDim: Math.min(this.baseMaxWorkingDim, thumbMaxDim),
       updateMainState: false,
     });
 
@@ -674,7 +789,7 @@ export class PipelineRenderer {
         sourceTex: tempTex,
         sourceW,
         sourceH,
-        maxDim: this.maxWorkingDim,
+        maxDim: this.baseMaxWorkingDim,
         updateMainState: false,
       },
       globalMix

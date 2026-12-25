@@ -39,6 +39,7 @@ import printOffsetFrag from '../shaders/print/print_offset.frag?raw';
 import printRisographFrag from '../shaders/print/print_risograph.frag?raw';
 import temporalVideoFrag from '../shaders/temporal/temporal_video.frag?raw';
 import { V106_SHADER_DEFINITIONS } from './v106Shaders';
+import { V108_SHADER_DEFINITIONS } from './v108Shaders';
 
 function clampDim(val: number, maxDim: number): number {
   return Math.max(16, Math.min(maxDim, Math.round(val)));
@@ -1173,6 +1174,7 @@ export const SHADER_DEFINITIONS: ShaderDefinition[] = [
     ],
   },
   ...V106_SHADER_DEFINITIONS,
+  ...V108_SHADER_DEFINITIONS,
 ];
 
 export const BUILTIN_SHADER_IDS: ReadonlySet<string> = new Set(

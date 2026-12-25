@@ -147,6 +147,54 @@
           "url": "https://github.com/gokayfem/glsl-studies"
         }
       ]
+    },
+    {
+      "name": "湿版火棉胶 · 模拟卫星雪花 · LED 大屏摩尔纹",
+      "file": "camera_wet_plate / signal_satellite_fm / display_led_wall",
+      "source": "Stoatworks Labs (MIT) — wetplate / downlink / pitch",
+      "note": "基于真实广电与摄影物理模型：19 世纪正色蓝敏火棉胶锡版、模拟 FM 卫星下行门限击穿拖尾尖峰（Sparklies）与相机翻拍 LED 墙点距/卷帘 PWM 暗条。",
+      "links": [
+        {
+          "label": "stoatworks-labs/wetplate",
+          "url": "https://github.com/stoatworks-labs/wetplate"
+        },
+        {
+          "label": "stoatworks-labs/downlink",
+          "url": "https://github.com/stoatworks-labs/downlink"
+        },
+        {
+          "label": "stoatworks-labs/pitch",
+          "url": "https://github.com/stoatworks-labs/pitch"
+        }
+      ]
+    },
+    {
+      "name": "模拟磁带行撕裂 · 80s 真空荧光屏 VFD · 十字星芒镜",
+      "file": "signal_analog_glitch / display_vfd_screen / optics_starburst_cross",
+      "source": "keijiro/KinoGlitch (MIT) · gokayfem/glsl-studies (MIT) · 物理衍射星芒卷积",
+      "note": "移植 Keijiro Takahashi AnalogGlitch 扫描行撕裂与色度漂移、80s Hi-Fi 青蓝 ZnO:Zn 真空荧光点阵管，以及 4/6/8 芒蚀刻滤镜色散星芒。",
+      "links": [
+        {
+          "label": "keijiro/KinoGlitch",
+          "url": "https://github.com/keijiro/KinoGlitch"
+        },
+        {
+          "label": "gokayfem/glsl-studies",
+          "url": "https://github.com/gokayfem/glsl-studies"
+        }
+      ]
+    },
+    {
+      "name": "Scale2x / EPX 像素斜边圆润化 · 世嘉 MD 去网纹 (SGENPT-MIX)",
+      "file": "pixel_scale2x_epx / pixel_sgenpt_mix",
+      "source": "Hyllian sgenpt-mix.slang (MIT) · Eric Johnston EPX & Andrea Mazzoleni Scale2x/3x 公开算法",
+      "note": "零高斯模糊像素斜边修整（2×2 / 3×3 邻域判定）与 16 位世嘉 MD 棋盘格/竖条伪透明定向去网纹融合。",
+      "links": [
+        {
+          "label": "libretro sgenpt-mix.slang",
+          "url": "https://github.com/libretro/slang-shaders/blob/master/dithering/shaders/sgenpt-mix.slang"
+        }
+      ]
     }
   ],
   "uiGuides": [
@@ -203,6 +251,10 @@
     {
       "label": "Capacitor Android / Web (MIT)",
       "url": "https://capacitorjs.com/"
+    },
+    {
+      "label": "mp4-muxer · WebCodecs MP4 (MIT)",
+      "url": "https://github.com/Vanilagy/mp4-muxer"
     }
   ]
 }

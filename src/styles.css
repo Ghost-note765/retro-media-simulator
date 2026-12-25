@@ -3492,3 +3492,108 @@ input[type="range"]:focus {
   flex-wrap: wrap;
   gap: 6px;
 }
+
+/* === v1.1.0 Live Retro Camera Viewfinder HUD === */
+.camera-trigger-btn.camera-active {
+  border-color: #d94343;
+  color: #ff6b6b;
+  background: rgba(217, 67, 67, 0.14);
+}
+
+.camera-live-badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 14;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--radius-xs);
+  background: rgba(14, 16, 18, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #e6f2ea;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+.camera-live-badge.is-recording {
+  border-color: rgba(255, 74, 74, 0.75);
+  color: #ffdad6;
+}
+
+.camera-rec-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #36d37c;
+  box-shadow: 0 0 6px rgba(54, 211, 124, 0.8);
+}
+
+.camera-live-badge.is-recording .camera-rec-dot {
+  background: #ff3b30;
+  box-shadow: 0 0 8px rgba(255, 59, 48, 0.9);
+  animation: camera-rec-blink 0.9s infinite ease-in-out;
+}
+
+@keyframes camera-rec-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+
+.camera-flash-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  background: #ffffff;
+  pointer-events: none;
+  animation: camera-shutter-flash 260ms ease-out forwards;
+}
+
+@keyframes camera-shutter-flash {
+  0% { opacity: 0.82; }
+  100% { opacity: 0; }
+}
+
+.camera-hud-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.camera-shutter-btn {
+  appearance: none;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink, #0b1014);
+  border-radius: var(--radius-btn);
+  padding: 6px 14px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--bevel-outset);
+  transition: transform 80ms ease, filter 120ms ease;
+}
+
+.camera-shutter-btn:hover {
+  filter: brightness(1.08);
+}
+
+.camera-shutter-btn:active {
+  transform: scale(0.96);
+}
+
+.camera-rec-btn.recording {
+  border-color: #e04444;
+  background: rgba(224, 68, 68, 0.22);
+  color: #ff6b6b;
+  font-weight: 700;
+}

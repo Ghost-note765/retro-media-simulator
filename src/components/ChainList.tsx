@@ -29,7 +29,7 @@ interface ChainListProps {
 
 const STAGE_ORDER: FilterStage[] = ['optics', 'spatial', 'sensor', 'compression', 'temporal', 'display'];
 
-export const ChainList: React.FC<ChainListProps> = ({
+export const ChainList: React.FC<ChainListProps> = React.memo(({
   nodes,
   selectedNodeId,
   compact = false,
@@ -352,4 +352,4 @@ export const ChainList: React.FC<ChainListProps> = ({
       )}
     </div>
   );
-};
+});

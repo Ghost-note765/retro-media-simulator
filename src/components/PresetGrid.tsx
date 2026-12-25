@@ -47,7 +47,7 @@ function parseYear(p: PresetConfig): number {
   return m ? Number(m[0]) : 9999;
 }
 
-export const PresetGrid: React.FC<PresetGridProps> = ({
+export const PresetGrid: React.FC<PresetGridProps> = React.memo(({
   presets,
   activePresetId,
   favoriteIds,
@@ -79,6 +79,22 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const listContainerRef = useRef<HTMLDivElement | null>(null);
   const visibleIdsRef = useRef<Set<string>>(new Set());
+  const hoverTimerRef = useRef<number>(0);
+
+  const scheduleHoverPreset = (preset: PresetConfig | null) => {
+    if (!onHoverPreset) return;
+    window.clearTimeout(hoverTimerRef.current);
+    if (!preset) {
+      onHoverPreset(null);
+      return;
+    }
+    // 75ms hover-intent debounce avoids compiling heavy shaders while cursor merely crosses cards
+    hoverTimerRef.current = window.setTimeout(() => {
+      onHoverPreset(preset);
+    }, 75);
+  };
+
+  useEffect(() => () => window.clearTimeout(hoverTimerRef.current), []);
 
   const categoryTabs: { id: CategoryTab; label: string }[] = [
     { id: 'all', label: '全部' },
@@ -459,7 +475,7 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
       <div
         ref={listContainerRef}
         className={variant === 'horizontal' ? 'preset-thumb-strip' : 'preset-thumb-grid'}
-        onMouseLeave={() => onHoverPreset?.(null)}
+        onMouseLeave={() => scheduleHoverPreset(null)}
       >
         {loading && <div className="empty-hint">正在加载 v1_presets.json…</div>}
         {error && <div className="empty-hint error-text">{error}</div>}
@@ -481,8 +497,8 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
               role="button"
               tabIndex={0}
               onClick={() => handleCardClick(preset)}
-              onMouseEnter={() => variant === 'grid' && onHoverPreset?.(preset)}
-              onMouseLeave={() => variant === 'grid' && onHoverPreset?.(null)}
+              onMouseEnter={() => variant === 'grid' && scheduleHoverPreset(preset)}
+              onMouseLeave={() => variant === 'grid' && scheduleHoverPreset(null)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
@@ -544,4 +560,4 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
       </div>
     </div>
   );
-};
+});

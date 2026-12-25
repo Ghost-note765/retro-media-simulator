@@ -15,8 +15,10 @@ import {
   ViewportCanvas,
   type ViewportHandle,
 } from './components/ViewportCanvas';
+import { loadDefaultExportDirectory } from './engine/DesktopSaveFolder';
 import { readJpegExifDate } from './engine/ExifReader';
 import { decodeGifArrayBuffer } from './engine/GifDecoder';
+import { exportStaticImage, saveBlob } from './engine/MediaExporter';
 import { generateSampleCanvas, type SamplePatternId } from './engine/SampleImageGenerator';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { useLayoutMode } from './hooks/useLayoutMode';
@@ -60,12 +62,29 @@ export const App: React.FC = () => {
 
   const [zoomMode, setZoomModeState] = useState<ZoomMode>(() => loadSavedZoom());
   const [exportOpen, setExportOpen] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [pluginModalOpen, setPluginModalOpen] = useState(false);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [cropOpen, setCropOpen] = useState(false);
   const [spaceCompare, setSpaceCompare] = useState(false);
+
+  // Live Retro Camera Viewfinder state (v1.1.0 — zero external deps, WebRTC getUserMedia -> WebGL2)
+  const [cameraRecording, setCameraRecording] = useState(false);
+  const [cameraRecSec, setCameraRecSec] = useState(0);
+  const [cameraFlashSeq, setCameraFlashSeq] = useState(0);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const preCameraSourceRef = useRef<ActiveMediaSource | null>(null);
+  const cameraRecorderRef = useRef<MediaRecorder | null>(null);
+  const cameraRecTimerRef = useRef<number>(0);
+  const cameraRecStartRef = useRef<number>(0);
+  const lastThumbSourceRef = useRef<{
+    key: string;
+    element: TexImageSource;
+    width: number;
+    height: number;
+  } | null>(null);
 
   // Mobile / Tablet panel tab + bottom sheet snap + slider-drag translucency
   const [activeTab, setActiveTab] = useState<SheetTab>('presets');
@@ -94,9 +113,38 @@ export const App: React.FC = () => {
     }
   };
 
-  useEffect(() => cleanupVideoUrl, []);
+  const stopCameraTracksOnly = useCallback(() => {
+    window.clearInterval(cameraRecTimerRef.current);
+    cameraRecTimerRef.current = 0;
+    const rec = cameraRecorderRef.current;
+    if (rec && rec.state !== 'inactive') {
+      try {
+        rec.stop();
+      } catch {
+        // ignore
+      }
+    }
+    cameraRecorderRef.current = null;
+    setCameraRecording(false);
+    setCameraRecSec(0);
+
+    const stream = cameraStreamRef.current;
+    if (stream) {
+      stream.getTracks().forEach((tr) => tr.stop());
+      cameraStreamRef.current = null;
+    }
+  }, []);
+
+  useEffect(
+    () => () => {
+      stopCameraTracksOnly();
+      cleanupVideoUrl();
+    },
+    [stopCameraTracksOnly]
+  );
 
   const loadSample = useCallback((pattern: SamplePatternId) => {
+    stopCameraTracksOnly();
     cleanupVideoUrl();
     setNoticeBanner(null);
     const canvas = generateSampleCanvas(pattern, 640, 480);
@@ -136,6 +184,7 @@ export const App: React.FC = () => {
 
   const handleImportFile = useCallback(async (file: File) => {
     setNoticeBanner(null);
+    stopCameraTracksOnly();
     cleanupVideoUrl();
 
     // 1. Animated GIF (P1 #10 mobile memory cap built into GifDecoder)
@@ -290,19 +339,263 @@ export const App: React.FC = () => {
       };
     }
     if (mediaSource.kind === 'video' && mediaSource.video.readyState >= 2) {
-      return {
+      const next = {
         key: `m${mediaVersion}`,
         element: mediaSource.video,
         width: mediaSource.info.width,
         height: mediaSource.info.height,
       };
+      lastThumbSourceRef.current = next;
+      return next;
+    }
+    if (mediaSource.kind === 'camera') {
+      return lastThumbSourceRef.current;
     }
     return null;
   }, [mediaSource, mediaVersion]);
 
+  useEffect(() => {
+    if (thumbSource && mediaSource?.kind !== 'camera') {
+      lastThumbSourceRef.current = thumbSource;
+    }
+  }, [mediaSource?.kind, thumbSource]);
+
+  const startCamera = useCallback(
+    async (facingOverride?: 'user' | 'environment') => {
+      setNoticeBanner(null);
+      if (
+        typeof navigator === 'undefined' ||
+        !navigator.mediaDevices ||
+        typeof navigator.mediaDevices.getUserMedia !== 'function'
+      ) {
+        setNoticeBanner({
+          kind: 'error',
+          text: '当前环境不可调用摄像头（局域网浏览器需 HTTPS 或 localhost，安卓请使用 APK / HTTPS）。',
+        });
+        return;
+      }
+
+      const defaultFacing: 'user' | 'environment' =
+        Capacitor.isNativePlatform() || window.innerWidth < 768 ? 'environment' : 'user';
+      const facing = facingOverride ?? defaultFacing;
+
+      if (mediaSource && mediaSource.kind !== 'camera') {
+        preCameraSourceRef.current = mediaSource;
+      }
+
+      stopCameraTracksOnly();
+
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: facing },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
+        });
+      } catch {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+        } catch (err) {
+          const name = (err as DOMException)?.name ?? '';
+          const msg =
+            name === 'NotAllowedError'
+              ? '摄像头权限被拒绝，请在系统/浏览器设置中允许访问摄像头。'
+              : name === 'NotFoundError'
+                ? '未检测到可用摄像头设备。'
+                : `无法打开摄像头：${err instanceof Error ? err.message : String(err)}`;
+          setNoticeBanner({ kind: 'error', text: msg });
+          return;
+        }
+      }
+
+      cameraStreamRef.current = stream;
+      const video = document.createElement('video');
+      video.srcObject = stream;
+      video.muted = true;
+      video.playsInline = true;
+      video.autoplay = true;
+
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          video.removeEventListener('loadedmetadata', done);
+          resolve();
+        };
+        if (video.readyState >= 1) {
+          resolve();
+          return;
+        }
+        video.addEventListener('loadedmetadata', done, { once: true });
+        setTimeout(done, 1200);
+      });
+
+      await video.play().catch(() => {});
+      const w = video.videoWidth || 640;
+      const h = video.videoHeight || 480;
+      setZoomMode('fit');
+      setMediaSource({
+        kind: 'camera',
+        video,
+        stream,
+        facingMode: facing,
+        mirror: facing === 'user',
+        info: {
+          name: facing === 'user' ? '复古取景器（前摄）' : '复古取景器（后摄）',
+          kind: 'camera',
+          width: w,
+          height: h,
+          isBuiltInSample: false,
+        },
+      });
+    },
+    [mediaSource, setZoomMode, stopCameraTracksOnly]
+  );
+
+  const stopCamera = useCallback(() => {
+    stopCameraTracksOnly();
+    const prev = preCameraSourceRef.current;
+    preCameraSourceRef.current = null;
+    if (prev && prev.kind !== 'camera') {
+      setMediaSource(prev);
+    } else {
+      loadSample('retro_calibration');
+    }
+  }, [loadSample, stopCameraTracksOnly]);
+
+  const handleCameraSwitchFacing = useCallback(() => {
+    const cur = mediaSource?.kind === 'camera' ? mediaSource.facingMode : 'user';
+    void startCamera(cur === 'user' ? 'environment' : 'user');
+  }, [mediaSource, startCamera]);
+
+  const handleCameraToggleMirror = useCallback(() => {
+    setMediaSource((prev) =>
+      prev && prev.kind === 'camera' ? { ...prev, mirror: !prev.mirror } : prev
+    );
+  }, []);
+
+  const handleCameraShutter = useCallback(async () => {
+    const rendered = viewportRef.current?.renderExportImageData(1);
+    if (!rendered) return;
+    setCameraFlashSeq((v) => v + 1);
+    try {
+      const savedDir = await loadDefaultExportDirectory().catch(() => null);
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(
+        now.getHours()
+      )}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      const presetTag = store.activePresetId ?? 'retro';
+      const res = await exportStaticImage(rendered.imageData, store.nodes, {
+        format: 'png',
+        quality: 0.94,
+        scale: 1,
+        resizeSampling: 'auto',
+        filename: `cam_${presetTag}_${stamp}`,
+        useCpuPrecisionPass: true,
+        gifFps: 12,
+        gifDither: true,
+        videoContainerFps: 30,
+        clipDurationSec: 3,
+        saveToGallery: true,
+        alsoShareAfterSave: false,
+        desktopDirectoryHandle: savedDir?.handle,
+      });
+      setNoticeBanner({
+        kind: 'info',
+        text: `快门已保存至${res.locationLabel}：${res.filename}（${res.width}×${res.height}）`,
+      });
+    } catch (err) {
+      setNoticeBanner({
+        kind: 'error',
+        text: `拍照保存失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  }, [store.activePresetId, store.nodes]);
+
+  const handleCameraToggleRecord = useCallback(async () => {
+    const activeRec = cameraRecorderRef.current;
+    if (activeRec && activeRec.state !== 'inactive') {
+      activeRec.stop();
+      return;
+    }
+
+    const canvas = viewportRef.current?.getCanvasElement();
+    if (!canvas || typeof MediaRecorder === 'undefined') {
+      setNoticeBanner({ kind: 'error', text: '当前浏览器不支持实拍录像编码。' });
+      return;
+    }
+
+    const candidates: { mime: string; ext: 'mp4' | 'webm' }[] = [
+      { mime: 'video/mp4;codecs=avc1.42E01E', ext: 'mp4' },
+      { mime: 'video/mp4', ext: 'mp4' },
+      { mime: 'video/webm;codecs=vp9', ext: 'webm' },
+      { mime: 'video/webm;codecs=vp8', ext: 'webm' },
+      { mime: 'video/webm', ext: 'webm' },
+    ];
+    const picked = candidates.find((c) => MediaRecorder.isTypeSupported(c.mime)) ?? {
+      mime: 'video/webm',
+      ext: 'webm' as const,
+    };
+
+    try {
+      const capStream = canvas.captureStream(30);
+      const chunks: Blob[] = [];
+      const rec = new MediaRecorder(capStream, {
+        mimeType: picked.mime,
+        videoBitsPerSecond: 3_500_000,
+      });
+      cameraRecorderRef.current = rec;
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+      };
+      rec.onstop = async () => {
+        window.clearInterval(cameraRecTimerRef.current);
+        cameraRecTimerRef.current = 0;
+        cameraRecorderRef.current = null;
+        setCameraRecording(false);
+        capStream.getTracks().forEach((tr) => tr.stop());
+        if (chunks.length === 0) return;
+
+        const blob = new Blob(chunks, { type: picked.mime });
+        const savedDir = await loadDefaultExportDirectory().catch(() => null);
+        const now = new Date();
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(
+          now.getHours()
+        )}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+        const presetTag = store.activePresetId ?? 'retro';
+        const saved = await saveBlob(blob, `rec_${presetTag}_${stamp}.${picked.ext}`, {
+          saveToGallery: true,
+          desktopDirectoryHandle: savedDir?.handle,
+        });
+        setNoticeBanner({
+          kind: 'info',
+          text: `实拍录像已保存至${saved.locationLabel}：${saved.savedFilename}（${(
+            blob.size /
+            (1024 * 1024)
+          ).toFixed(2)} MB）`,
+        });
+      };
+      rec.start(250);
+      cameraRecStartRef.current = performance.now();
+      setCameraRecSec(0);
+      setCameraRecording(true);
+      cameraRecTimerRef.current = window.setInterval(() => {
+        setCameraRecSec((performance.now() - cameraRecStartRef.current) * 0.001);
+      }, 250);
+    } catch (err) {
+      setNoticeBanner({
+        kind: 'error',
+        text: `启动实拍录像失败：${err instanceof Error ? err.message : String(err)}`,
+      });
+    }
+  }, [store.activePresetId]);
+
   const renderPresetThumbCb = useCallback(
-    (presetNodes: FilterNodeConfig[], workingCanvas: HTMLCanvasElement) =>
-      viewportRef.current?.renderPresetThumbnail(presetNodes, workingCanvas) ?? null,
+    (presetNodes: FilterNodeConfig[], workingCanvas: HTMLCanvasElement, sourceKey?: string) =>
+      viewportRef.current?.renderPresetThumbnail(presetNodes, workingCanvas, sourceKey) ?? null,
     []
   );
 
@@ -360,7 +653,8 @@ export const App: React.FC = () => {
     store.allPresets,
     thumbSource,
     renderPresetThumbCb,
-    visiblePresetIds
+    visiblePresetIds,
+    exportBusy || mediaSource?.kind === 'camera'
   );
 
   // Sync imported photo's real EXIF capture date into any overlay_timestamp node automatically
@@ -544,6 +838,7 @@ export const App: React.FC = () => {
       nodes={store.nodes}
       previewNodes={previewNodes}
       globalMix={store.globalMix}
+      interactiveDragging={sliderDragging}
       mediaSource={mediaSource}
       zoomMode={zoomMode}
       onZoomModeChange={setZoomMode}
@@ -560,6 +855,14 @@ export const App: React.FC = () => {
       }}
       onStatsChange={setRenderStats}
       layout={layout.resolvedLayout}
+      cameraRecording={cameraRecording}
+      cameraRecSec={cameraRecSec}
+      cameraFlashSeq={cameraFlashSeq}
+      onCameraShutter={() => void handleCameraShutter()}
+      onCameraToggleRecord={() => void handleCameraToggleRecord()}
+      onCameraSwitchFacing={handleCameraSwitchFacing}
+      onCameraToggleMirror={handleCameraToggleMirror}
+      onCameraStop={stopCamera}
     />
   );
 
@@ -636,7 +939,7 @@ export const App: React.FC = () => {
       onSetSampling={store.setNodeSampling}
       onResetParams={store.resetNodeParams}
       onApplyNodeParams={store.applyNodeParams}
-      onSliderDraggingChange={isMobilePortrait ? setSliderDragging : undefined}
+      onSliderDraggingChange={setSliderDragging}
     />
   );
 
@@ -663,9 +966,15 @@ export const App: React.FC = () => {
         viewportRef.current?.renderExportImageData(scale, resizeOpts) ?? null
       }
       onResetTemporal={() => viewportRef.current?.resetTemporalForExport()}
+      onBeginVideoExport={() => viewportRef.current?.beginVideoExport()}
+      onEndVideoExport={() => viewportRef.current?.endVideoExport()}
       onSampleFrameAt={(t, s, resizeOpts) =>
         viewportRef.current?.sampleFrameAt(t, s, resizeOpts) ?? Promise.resolve(null)
       }
+      onSampleCanvasFrameAt={(t, s, resizeOpts, opts) =>
+        viewportRef.current?.sampleCanvasFrameAt(t, s, resizeOpts, opts) ?? Promise.resolve(null)
+      }
+      onBusyChange={setExportBusy}
       onEnableDynamicEffect={store.enableCrtDynamicGlow}
       onClose={inline ? undefined : () => setExportOpen(false)}
     />
@@ -698,6 +1007,20 @@ export const App: React.FC = () => {
             </div>
 
             <div className="topbar-actions">
+              <button
+                type="button"
+                className={`top-btn icon-only camera-trigger-btn${
+                  mediaSource?.kind === 'camera' ? ' camera-active' : ''
+                }`}
+                onClick={() => {
+                  if (mediaSource?.kind === 'camera') stopCamera();
+                  else void startCamera();
+                }}
+                aria-label={mediaSource?.kind === 'camera' ? '关闭实时取景器' : '打开复古相机实拍'}
+                title={mediaSource?.kind === 'camera' ? '关闭实时取景器' : '复古相机实拍取景器'}
+              >
+                📷
+              </button>
               <button
                 type="button"
                 className={`top-btn icon-only crop-trigger-btn${
@@ -782,6 +1105,20 @@ export const App: React.FC = () => {
                 onClick={() => fileInputRef.current?.click()}
               >
                 导入媒体
+              </button>
+
+              <button
+                type="button"
+                className={`top-btn camera-trigger-btn${
+                  mediaSource?.kind === 'camera' ? ' camera-active' : ''
+                }`}
+                onClick={() => {
+                  if (mediaSource?.kind === 'camera') stopCamera();
+                  else void startCamera();
+                }}
+                title={mediaSource?.kind === 'camera' ? '退出复古相机取景器' : '用摄像头实时套滤镜拍照或录像'}
+              >
+                {mediaSource?.kind === 'camera' ? '⏹ 退出实拍' : '📷 实拍'}
               </button>
 
               <button

@@ -27,10 +27,12 @@ export class WebGLContext {
   private thumbSourceTexture: WebGLTexture | null = null;
   private thumbSourceWidth = 0;
   private thumbSourceHeight = 0;
+  private thumbSourceKey: string | null = null;
   private protectedTexture: WebGLTexture | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
-    // Use 'default' powerPreference so mobile Android WebView does not drop EGL context on power transitions
+    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 768;
+    // Desktop requests discrete/high-performance GPU; mobile keeps 'default' to avoid Android WebView 0x9242 eviction
     const gl = canvas.getContext('webgl2', {
       alpha: true,
       antialias: false,
@@ -38,7 +40,7 @@ export class WebGLContext {
       stencil: false,
       premultipliedAlpha: false,
       preserveDrawingBuffer: false,
-      powerPreference: 'default',
+      powerPreference: isNarrow ? 'default' : 'high-performance',
     });
 
     if (!gl) {
@@ -46,10 +48,9 @@ export class WebGLContext {
     }
 
     this.gl = gl;
-    const isNarrow = typeof window !== 'undefined' && window.innerWidth < 768;
     const hwMax = (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) || 2048;
     this.maxTextureSize = Math.min(isNarrow ? 2048 : 4096, hwMax);
-    this.maxPoolBuckets = isNarrow ? 6 : 10;
+    this.maxPoolBuckets = isNarrow ? 6 : 16;
 
     this.supportsHalfFloat = Boolean(gl.getExtension('EXT_color_buffer_half_float'));
 
@@ -97,10 +98,24 @@ export class WebGLContext {
     this.sourceHeight = height;
   }
 
-  /** Isolated low-res thumbnail source texture so preset previews never allocate a 2nd WebGL2 context */
-  public uploadThumbSource(source: TexImageSource, width: number, height: number): WebGLTexture {
+  /** Isolated low-res thumbnail source texture cached by key so 58 presets only upload once per photo */
+  public uploadThumbSource(
+    source: TexImageSource,
+    width: number,
+    height: number,
+    cacheKey?: string
+  ): WebGLTexture {
     const gl = this.gl;
     if (gl.isContextLost()) throw new WebGLContextLostError();
+    if (
+      cacheKey &&
+      this.thumbSourceTexture &&
+      this.thumbSourceKey === cacheKey &&
+      this.thumbSourceWidth === width &&
+      this.thumbSourceHeight === height
+    ) {
+      return this.thumbSourceTexture;
+    }
     if (!this.thumbSourceTexture) {
       const tex = gl.createTexture();
       if (!tex) {
@@ -121,6 +136,7 @@ export class WebGLContext {
 
     this.thumbSourceWidth = width;
     this.thumbSourceHeight = height;
+    this.thumbSourceKey = cacheKey ?? null;
     return this.thumbSourceTexture;
   }
 
