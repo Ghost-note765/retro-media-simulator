@@ -225,23 +225,33 @@ export function usePipelineStore() {
   );
 
   // Select a preset into editable draft state, remembering any prior tweaks made to that preset during this session
+  // and preserving any active non-destructive spatial_crop node at the front of the chain.
   const applyPreset = useCallback((preset: PresetConfig) => {
-    // Remember current preset's tweaked params before switching away
+    const curNodes = nodesRef.current;
+    const curCrop = curNodes.find((n) => n.shaderId === 'spatial_crop') ?? null;
+    const curFilterNodes = curNodes.filter((n) => n.shaderId !== 'spatial_crop');
+
+    // Remember current preset's tweaked params (excluding crop node) before switching away
     setActivePresetId((currPresetId) => {
-      if (currPresetId && nodesRef.current.length > 0) {
-        presetDraftsRef.current.set(currPresetId, cloneNodes(nodesRef.current));
+      if (currPresetId && currPresetId !== preset.presetId && curFilterNodes.length > 0) {
+        presetDraftsRef.current.set(currPresetId, cloneNodes(curFilterNodes));
       }
       return preset.presetId;
     });
 
     const remembered = presetDraftsRef.current.get(preset.presetId);
-    const nextNodes = remembered
+    let nextNodes = (remembered
       ? cloneNodes(remembered)
       : preset.nodes.map((n) => ({
           ...n,
           id: makeNodeId(n.shaderId),
           params: { ...getDefaultParams(n.shaderId), ...n.params },
-        }));
+        }))
+    ).filter((n) => n.shaderId !== 'spatial_crop');
+
+    if (curCrop) {
+      nextNodes = [{ ...curCrop, params: { ...curCrop.params } }, ...nextNodes];
+    }
 
     setNodes((prev) => {
       if (prev.length > 0) {
@@ -564,6 +574,49 @@ export function usePipelineStore() {
     [officialPresets, customPresets]
   );
 
+  const applyNodeParams = useCallback(
+    (nodeId: string, params: Record<string, ParamValue>) => {
+      commitNodes((prev) =>
+        prev.map((n) =>
+          n.id === nodeId ? { ...n, params: { ...getDefaultParams(n.shaderId), ...params } } : n
+        )
+      );
+    },
+    [commitNodes]
+  );
+
+  const upsertCropNode = useCallback(
+    (cropParams: Record<string, ParamValue>) => {
+      commitNodes((prev) => {
+        const existing = prev.find((n) => n.shaderId === 'spatial_crop');
+        if (existing) {
+          return prev.map((n) =>
+            n.id === existing.id
+              ? { ...n, enabled: true, params: { ...getDefaultParams('spatial_crop'), ...cropParams } }
+              : n
+          );
+        }
+        const def = SHADER_DEF_MAP.get('spatial_crop');
+        if (!def) return prev;
+        const node: FilterNodeConfig = {
+          id: makeNodeId('spatial_crop'),
+          shaderId: 'spatial_crop',
+          label: def.label,
+          stage: def.stage,
+          enabled: true,
+          sampling: def.defaultSampling,
+          params: { ...getDefaultParams('spatial_crop'), ...cropParams },
+        };
+        return [node, ...prev];
+      });
+    },
+    [commitNodes]
+  );
+
+  const removeCropNode = useCallback(() => {
+    commitNodes((prev) => prev.filter((n) => n.shaderId !== 'spatial_crop'));
+  }, [commitNodes]);
+
   return {
     officialPresets,
     customPresets,
@@ -592,6 +645,9 @@ export function usePipelineStore() {
     beginParamEdit,
     commitParamEdit,
     updateNodeParam,
+    applyNodeParams,
+    upsertCropNode,
+    removeCropNode,
     resetNodeParams,
     clearNodes,
     enableCrtDynamicGlow,

@@ -1,0 +1,208 @@
+{
+  "shaders": [
+    {
+      "name": "CRT Lottes 显像管",
+      "file": "display_crt_lottes.frag",
+      "source": "Tim Lottes CRT-Lottes (Public Domain) · qarlosh/godot-crt-lottes-shader",
+      "note": "扫描线高斯衰减、4 种荧光点阵掩膜、曲率变形与亮部扩散，并解耦可选动态闪烁光带。",
+      "links": [
+        {
+          "label": "libretro crt-lottes.slang",
+          "url": "https://github.com/libretro/slang-shaders/blob/master/crt/shaders/crt-lottes.slang"
+        },
+        {
+          "label": "godot-crt-lottes-shader",
+          "url": "https://github.com/qarlosh/godot-crt-lottes-shader"
+        }
+      ]
+    },
+    {
+      "name": "Sony PVM 特丽珑 (Hyllian) · 90s VGA (crt-beans) · Amiga (Lola)",
+      "file": "display_crt_hyllian / display_crt_vga / display_amiga_composite",
+      "source": "libretro crt-hyllian (MIT) · aduffey/crt-beans (MIT) · zoran123456/lola-retro (MIT)",
+      "note": "涵盖广播级特丽珑竖栅、480p 倍线微机球面 VGA 显像管、以及复合模拟通道抖动融合彩虹闪烁。",
+      "links": [
+        {
+          "label": "crt-hyllian.slangp",
+          "url": "https://github.com/libretro/slang-shaders/blob/master/crt/crt-hyllian.slangp"
+        },
+        {
+          "label": "aduffey/crt-beans",
+          "url": "https://github.com/aduffey/crt-beans"
+        },
+        {
+          "label": "zoran123456/lola-retro",
+          "url": "https://github.com/zoran123456/lola-retro"
+        }
+      ]
+    },
+    {
+      "name": "LCD3x · 立体投影 DMG · NDS/PSP 背光点阵",
+      "file": "display_lcd3x / display_dmg_perfect / display_tft_handheld",
+      "source": "libretro lcd3x.slang (Public Domain) · sinedied/perfect-retroshaders (MIT)",
+      "note": "严格 3× 整数倍子像素排布、物理投射阴影 DMG 液晶层（dmg-perfect）与细腻背光 TFT 晶格。",
+      "links": [
+        {
+          "label": "libretro lcd3x.slang",
+          "url": "https://github.com/libretro/slang-shaders/blob/master/handheld/shaders/lcd3x.slang"
+        },
+        {
+          "label": "sinedied/perfect-retroshaders",
+          "url": "https://github.com/sinedied/perfect-retroshaders"
+        }
+      ]
+    },
+    {
+      "name": "GBA / GBC 实机反射液晶屏 & Sharp Bilinear",
+      "file": "display_gba_lcd / display_gbc_lcd / downsample",
+      "source": "libretro vba-color / gbc-color / sharp-bilinear (Pokefan531 / hunterk / Themaister, Public Domain)",
+      "note": "实机无背光反射液晶色彩矩阵、伽马曲线与锐利双线性降采样。",
+      "links": [
+        {
+          "label": "vba-color.slang",
+          "url": "https://github.com/libretro/slang-shaders/blob/master/handheld/shaders/color/vba-color.slang"
+        },
+        {
+          "label": "gbc-color.slang",
+          "url": "https://github.com/libretro/slang-shaders/blob/master/handheld/shaders/color/gbc-color.slang"
+        }
+      ]
+    },
+    {
+      "name": "NewPixie 老彩电 · 单色磷光终端 · E-Ink 电子纸",
+      "file": "display_crt_newpixie / display_phosphor_terminal / display_eink_screen",
+      "source": "Mattias Gustavsson newpixie-crt (MIT / Public Domain) · P39/P3 荧光粉与 16 阶电子纸模型",
+      "note": "柔和球面彩电曲率、IBM 5151 绿屏 / Wyse 琥珀屏单色磷光管与 Kindle 电泳电子纸。",
+      "links": [
+        {
+          "label": "newpixie-crt.slang",
+          "url": "https://github.com/libretro/slang-shaders/blob/master/crt/shaders/newpixie/newpixie-crt.slang"
+        },
+        {
+          "label": "satpixie-crt-shader",
+          "url": "https://github.com/Conkwer/satpixie-crt-shader"
+        }
+      ]
+    },
+    {
+      "name": "GPU 实时 ASCII 字符画终端",
+      "file": "display_ascii_terminal.frag",
+      "source": "mattdesl/glsl-ascii-filter (MIT) · humanbydefinition/p5js-ascii-renderer (MIT)",
+      "note": "纯 GPU 内置 5×5 位图字库实时映射 10 阶字符密度，支持 ANSI 原色、黑客绿字、打字机与蓝图模式。",
+      "links": [
+        {
+          "label": "mattdesl/glsl-ascii-filter",
+          "url": "https://github.com/mattdesl/glsl-ascii-filter"
+        },
+        {
+          "label": "p5js-ascii-renderer",
+          "url": "https://github.com/humanbydefinition/p5js-ascii-renderer"
+        }
+      ]
+    },
+    {
+      "name": "PS1 15bit · CGA/C64/PC-98 · Atkinson 1-bit",
+      "file": "quantize_dither / display_retro_palette / CpuPassWorker",
+      "source": "WojtekPachowiak/playstation1-dither (MIT) · Pepto C64 & Bill Atkinson (1984) 公开规范",
+      "note": "精确还原初代 PlayStation 有符号 4×4 抖动表、CGA/C64/PC-9801 硬件色板与 Macintosh 误差扩散。",
+      "links": [
+        {
+          "label": "playstation1-dither",
+          "url": "https://github.com/WojtekPachowiak/playstation1-dither"
+        }
+      ]
+    },
+    {
+      "name": "Kuwahara 油画厚涂 · XDoG 钢笔淡彩 · CMYK 网点 · Riso · Xerox",
+      "file": "art_kuwahara_paint / art_xdog_sketch / print_cmyk_halftone / print_risograph / print_xerox_thermal",
+      "source": "Kuwahara (1976) · Winnemöller XDoG (2012) · sevenevesai/riso-windowseat (MIT) · Stefan Gustavson (MIT)",
+      "note": "涵盖结构感知油画厚涂、扩展高斯差分漫画线稿、15°/75°/0°/45° 旋转半调、Riso 孔版与 90s Xerox 影印/热敏小票。",
+      "links": [
+        {
+          "label": "sevenevesai/riso-windowseat",
+          "url": "https://github.com/sevenevesai/riso-windowseat"
+        },
+        {
+          "label": "stegu/webgl-noise",
+          "url": "https://github.com/stegu/webgl-noise"
+        },
+        {
+          "label": "TxN/UnityURP_Kuwahara",
+          "url": "https://github.com/TxN/UnityURP_Kuwahara"
+        }
+      ]
+    },
+    {
+      "name": "实验胶卷 · VX1000 鱼眼 · FLIR 热成像 · NVG 夜视 · Dubois 3D",
+      "file": "optics_film_stocks / optics_super8_film / camera_instant_polaroid / optics_vx1000_fisheye / camera_flir_thermal / camera_nvg_goggles / optics_anaglyph_3d",
+      "source": "libretro/slang-shaders (Public Domain) · Eric Dubois Anaglyph 矩阵 · 公开光学/胶片/热谱模型",
+      "note": "100% 本地 WebGL2 确定性渲染（零生成式 AI）：含 Aerochrome、Lomo 负冲、800T、Super 8、宝丽来、鱼眼、热成像、夜视仪与 3D 红蓝眼镜。",
+      "links": [
+        {
+          "label": "libretro/slang-shaders",
+          "url": "https://github.com/libretro/slang-shaders"
+        },
+        {
+          "label": "gokayfem/glsl-studies (MIT)",
+          "url": "https://github.com/gokayfem/glsl-studies"
+        }
+      ]
+    }
+  ],
+  "uiGuides": [
+    {
+      "theme": "白金模式 (Platinum)",
+      "source": "Apple Mac OS 8 Human Interface Guidelines (1997) · NeXT OpenStep UI Guidelines (1996)",
+      "links": [
+        {
+          "label": "UI Style Guides 历史档案",
+          "url": "https://aresluna.org/ui-style-guides/"
+        }
+      ]
+    },
+    {
+      "theme": "暖米模式 (Warm Studio)",
+      "source": "Silicon Graphics SGI Indigo Magic UI Guidelines (1996) · Palm OS UI Guidelines (2003)",
+      "links": [
+        {
+          "label": "UI Style Guides 历史档案",
+          "url": "https://aresluna.org/ui-style-guides/"
+        }
+      ]
+    },
+    {
+      "theme": "深夜模式 (Brushed Black Metal)",
+      "source": "Apple Mac OS X Pro HUD (2009) · 广电暗房监视器机架工业规范",
+      "links": [
+        {
+          "label": "UI Style Guides 历史档案",
+          "url": "https://aresluna.org/ui-style-guides/"
+        }
+      ]
+    },
+    {
+      "theme": "历史规范文献索引",
+      "source": "Marcin Wichary 整理的 UI Style Guides 历史档案合集 (aresluna.org)",
+      "links": [
+        {
+          "label": "打开 aresluna.org/ui-style-guides",
+          "url": "https://aresluna.org/ui-style-guides/"
+        }
+      ]
+    }
+  ],
+  "stack": [
+    {
+      "label": "React 19 (MIT)",
+      "url": "https://react.dev/"
+    },
+    {
+      "label": "Vite 6 & TypeScript (MIT)",
+      "url": "https://vite.dev/"
+    },
+    {
+      "label": "Capacitor Android / Web (MIT)",
+      "url": "https://capacitorjs.com/"
+    }
+  ]
+}

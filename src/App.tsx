@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BottomSheet, type SheetTab } from './components/BottomSheet';
 import { ChainList } from './components/ChainList';
 import { CreditsModal } from './components/CreditsModal';
+import { CropModal } from './components/CropModal';
 import { ExportPanel } from './components/ExportPanel';
 import { MoreMenu } from './components/MoreMenu';
 import { NodeInspector } from './components/NodeInspector';
@@ -59,6 +60,7 @@ export const App: React.FC = () => {
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [pluginModalOpen, setPluginModalOpen] = useState(false);
   const [creditsOpen, setCreditsOpen] = useState(false);
+  const [cropOpen, setCropOpen] = useState(false);
   const [spaceCompare, setSpaceCompare] = useState(false);
 
   // Mobile / Tablet panel tab + bottom sheet snap + slider-drag translucency
@@ -342,6 +344,7 @@ export const App: React.FC = () => {
         setAddSheetOpen(false);
         setPluginModalOpen(false);
         setCreditsOpen(false);
+        setCropOpen(false);
         setExportOpen(false);
       }
     };
@@ -539,6 +542,7 @@ export const App: React.FC = () => {
       onUpdateParam={store.updateNodeParam}
       onSetSampling={store.setNodeSampling}
       onResetParams={store.resetNodeParams}
+      onApplyNodeParams={store.applyNodeParams}
       onSliderDraggingChange={isMobilePortrait ? setSliderDragging : undefined}
     />
   );
@@ -590,6 +594,19 @@ export const App: React.FC = () => {
             </div>
 
             <div className="topbar-actions">
+              <button
+                type="button"
+                className={`top-btn icon-only crop-trigger-btn${
+                  store.nodes.some((n) => n.shaderId === 'spatial_crop' && n.enabled)
+                    ? ' crop-active'
+                    : ''
+                }`}
+                onClick={() => setCropOpen(true)}
+                aria-label="裁剪画幅"
+                title="裁剪画幅与旋转"
+              >
+                ✂
+              </button>
               <button
                 type="button"
                 className="top-btn icon-only"
@@ -661,6 +678,19 @@ export const App: React.FC = () => {
                 onClick={() => fileInputRef.current?.click()}
               >
                 导入媒体
+              </button>
+
+              <button
+                type="button"
+                className={`top-btn crop-trigger-btn${
+                  store.nodes.some((n) => n.shaderId === 'spatial_crop' && n.enabled)
+                    ? ' crop-active'
+                    : ''
+                }`}
+                onClick={() => setCropOpen(true)}
+                title="裁剪画幅、旋转与翻转"
+              >
+                ✂ 裁剪
               </button>
 
               <button
@@ -869,6 +899,16 @@ export const App: React.FC = () => {
 
         {/* Open-Source Shaders & Historical UI Guides Attribution Modal */}
         <CreditsModal open={creditsOpen} onClose={() => setCreditsOpen(false)} />
+
+        {/* Non-destructive Interactive Crop / Rotate / Flip Modal */}
+        <CropModal
+          open={cropOpen}
+          onClose={() => setCropOpen(false)}
+          mediaSource={mediaSource}
+          existingCrop={store.nodes.find((n) => n.shaderId === 'spatial_crop') ?? null}
+          onApplyCrop={store.upsertCropNode}
+          onRemoveCrop={store.removeCropNode}
+        />
       </div>
     </div>
   );

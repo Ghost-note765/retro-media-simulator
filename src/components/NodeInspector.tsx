@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { SHADER_DEF_MAP } from '../engine/ShaderRegistry';
 import { useShaderDefinitions } from '../hooks/useShaderDefinitions';
+import { NodePresetBar } from './NodePresetBar';
 import type {
   FilterNodeConfig,
   ParamGroup,
@@ -19,6 +20,7 @@ interface NodeInspectorProps {
   onUpdateParam: (nodeId: string, key: string, value: ParamValue, recordImmediately?: boolean) => void;
   onSetSampling: (nodeId: string, sampling: SamplingMode) => void;
   onResetParams: (nodeId: string) => void;
+  onApplyNodeParams?: (nodeId: string, params: Record<string, ParamValue>) => void;
   onSliderDraggingChange?: (dragging: boolean) => void;
 }
 
@@ -44,6 +46,7 @@ export const NodeInspector: React.FC<NodeInspectorProps> = ({
   onUpdateParam,
   onSetSampling,
   onResetParams,
+  onApplyNodeParams,
   onSliderDraggingChange,
 }) => {
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -257,6 +260,13 @@ export const NodeInspector: React.FC<NodeInspectorProps> = ({
         </div>
         <p className="param-desc">{def.description}</p>
       </div>
+
+      {/* Per-Node Multi-Preset Manager (localStorage isolated per shaderId) */}
+      <NodePresetBar
+        node={node}
+        shaderDef={def}
+        onApplyNodeParams={onApplyNodeParams}
+      />
 
       {/* Group 1: Basic (always expanded) */}
       <div className="param-section">

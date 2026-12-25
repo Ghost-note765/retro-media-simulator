@@ -36,6 +36,7 @@ import cameraCctvFrag from '../shaders/camera/camera_cctv.frag?raw';
 import printOffsetFrag from '../shaders/print/print_offset.frag?raw';
 import printRisographFrag from '../shaders/print/print_risograph.frag?raw';
 import temporalVideoFrag from '../shaders/temporal/temporal_video.frag?raw';
+import { V106_SHADER_DEFINITIONS } from './v106Shaders';
 
 function clampDim(val: number, maxDim: number): number {
   return Math.max(16, Math.min(maxDim, Math.round(val)));
@@ -1099,6 +1100,7 @@ export const SHADER_DEFINITIONS: ShaderDefinition[] = [
       { key: 'gridDarkness', label: '点阵间隙暗度', type: 'float', group: 'advanced', defaultValue: 0.18, min: 0.0, max: 0.45, step: 0.02 },
     ],
   },
+  ...V106_SHADER_DEFINITIONS,
 ];
 
 export const BUILTIN_SHADER_IDS: ReadonlySet<string> = new Set(

@@ -197,8 +197,8 @@
           "params": {
             "useCustomScanlines": false,
             "virtualLines": 240,
-            "hardScan": -8.0,
-            "hardPix": -3.0,
+            "hardScan": -8,
+            "hardPix": -3,
             "warpX": 0.025,
             "warpY": 0.035,
             "shadowMask": "3",
@@ -251,7 +251,7 @@
             "colorBleed": 0.88,
             "edgeInterference": 0.78,
             "dotCrawl": 0.52,
-            "chromaPhase": 0.0,
+            "chromaPhase": 0,
             "signalNoise": 0.14,
             "animated": false
           }
@@ -266,8 +266,8 @@
           "params": {
             "useCustomScanlines": false,
             "virtualLines": 240,
-            "hardScan": -8.0,
-            "hardPix": -3.0,
+            "hardScan": -8,
+            "hardPix": -3,
             "warpX": 0.025,
             "warpY": 0.035,
             "shadowMask": "1",
@@ -320,7 +320,7 @@
             "hanoverBars": 0.44,
             "phaseError": 0.18,
             "crossColor": 0.38,
-            "signalNoise": 0.10,
+            "signalNoise": 0.1,
             "animated": false
           }
         }
@@ -360,7 +360,7 @@
             "colorMode": "bitdepth",
             "bitDepth": 5,
             "ditherMode": "ps1_4x4",
-            "ditherStrength": 1.0
+            "ditherStrength": 1
           }
         }
       ]
@@ -385,8 +385,8 @@
             "threshold": 0.58,
             "knee": 0.18,
             "beamIntensity": 1.15,
-            "beamLength": 24.0,
-            "beamAngle": 0.0,
+            "beamLength": 24,
+            "beamAngle": 0,
             "crossRays": 0.32,
             "edgeGlow": 0.55,
             "beamTint": "#ffffff"
@@ -404,8 +404,8 @@
             "lumaNoise": 0.08,
             "chromaNoise": 0.04,
             "highlightClip": 0.98,
-            "edgeSharpen": 0.0,
-            "grainSize": 1.0,
+            "edgeSharpen": 0,
+            "grainSize": 1,
             "animatedNoise": false
           }
         }
@@ -433,7 +433,7 @@
             "inkGamut": 0.78,
             "dotGain": 0.42,
             "plateShift": 0.32,
-            "blackFloor": 0.10,
+            "blackFloor": 0.1,
             "paperFiber": 0.28,
             "inkBleed": 0.08,
             "scanSharpen": 0.12
@@ -505,7 +505,7 @@
             "blackFloor": 0.22,
             "paperFiber": 0.62,
             "inkBleed": 0.48,
-            "scanSharpen": 0.10
+            "scanSharpen": 0.1
           }
         }
       ]
@@ -534,7 +534,7 @@
             "plateShift": 0.65,
             "blackFloor": 0.13,
             "paperFiber": 0.24,
-            "inkBleed": 0.10,
+            "inkBleed": 0.1,
             "scanSharpen": 0.24
           }
         }
@@ -614,7 +614,7 @@
           "params": {
             "palette": "mono_gray",
             "outputScale": 4,
-            "exposure": 0.0,
+            "exposure": 0,
             "contrast": 1.22,
             "edgeBoost": 0.58,
             "ditherAmount": 0.94,
@@ -725,7 +725,7 @@
             "chromaNoise": 0.44,
             "highlightClip": 0.74,
             "edgeSharpen": 0.52,
-            "grainSize": 1.0,
+            "grainSize": 1,
             "animatedNoise": true
           }
         },
@@ -755,8 +755,8 @@
           "params": {
             "mode": "step_frame",
             "targetFps": 10,
-            "ghostDecay": 0.0,
-            "interlaceStrength": 0.0,
+            "ghostDecay": 0,
+            "interlaceStrength": 0,
             "fieldLines": 480,
             "flipFieldParity": false
           }
@@ -811,17 +811,17 @@
           "sampling": "linear",
           "params": {
             "colorCard": "neon_cyan",
-            "exposure": 0.0,
-            "contrast": 1.0,
-            "saturation": 1.0,
-            "temperature": 0.0,
-            "tint": 0.0,
-            "hue": 0.0,
+            "exposure": 0,
+            "contrast": 1,
+            "saturation": 1,
+            "temperature": 0,
+            "tint": 0,
+            "hue": 0,
             "colorTint": "#ffffff",
-            "tintStrength": 0.0,
+            "tintStrength": 0,
             "shadowTint": "#000000",
-            "shadowStrength": 0.0,
-            "vignette": 0.0
+            "shadowStrength": 0,
+            "vignette": 0
           }
         },
         {
@@ -834,8 +834,8 @@
           "params": {
             "useCustomScanlines": false,
             "virtualLines": 240,
-            "hardScan": -9.0,
-            "hardPix": -3.0,
+            "hardScan": -9,
+            "hardPix": -3,
             "warpX": 0.03,
             "warpY": 0.04,
             "shadowMask": "3",
@@ -885,10 +885,10 @@
           "params": {
             "colorProfile": "minidv_3ccd",
             "lumaNoise": 0.12,
-            "chromaNoise": 0.10,
+            "chromaNoise": 0.1,
             "highlightClip": 0.88,
             "edgeSharpen": 0.55,
-            "grainSize": 1.0,
+            "grainSize": 1,
             "animatedNoise": true
           }
         },
@@ -918,7 +918,7 @@
           "params": {
             "mode": "interlace_480i",
             "targetFps": 30,
-            "ghostDecay": 0.0,
+            "ghostDecay": 0,
             "interlaceStrength": 0.92,
             "fieldLines": 480,
             "flipFieldParity": false
@@ -958,8 +958,8 @@
           "sampling": "nearest",
           "params": {
             "gridStyle": "classic",
-            "brightenScanlines": 16.0,
-            "brightenLcd": 4.0,
+            "brightenScanlines": 16,
+            "brightenLcd": 4,
             "gridDarkness": 0.28
           }
         }
@@ -999,7 +999,7 @@
             "colorMode": "bitdepth",
             "bitDepth": 5,
             "ditherMode": "none",
-            "ditherStrength": 0.0
+            "ditherStrength": 0
           }
         },
         {
@@ -1026,7 +1026,7 @@
             "ambient": 1.12,
             "frost": 0.16,
             "gridDarkness": 0.22,
-            "strength": 1.0
+            "strength": 1
           }
         },
         {
@@ -1040,7 +1040,7 @@
             "mode": "ghosting",
             "targetFps": 60,
             "ghostDecay": 0.34,
-            "interlaceStrength": 0.0,
+            "interlaceStrength": 0,
             "fieldLines": 480,
             "flipFieldParity": false
           }
@@ -1109,7 +1109,7 @@
             "paperStock": "flatbed_scan",
             "paperTone": "neutral_white",
             "inkGamut": 0.88,
-            "dotGain": 0.40,
+            "dotGain": 0.4,
             "plateShift": 0.78,
             "blackFloor": 0.15,
             "paperFiber": 0.38,
@@ -1137,7 +1137,7 @@
           "sampling": "linear",
           "params": {
             "halationStrength": 0.82,
-            "halationThreshold": 0.60,
+            "halationThreshold": 0.6,
             "halationRadius": 9.5,
             "shadowToe": 0.14,
             "filmContrast": 1.08,
@@ -1183,7 +1183,7 @@
             "chromaNoise": 0.16,
             "highlightClip": 0.86,
             "edgeSharpen": 0.45,
-            "grainSize": 1.0,
+            "grainSize": 1,
             "animatedNoise": false
           }
         },
@@ -1225,7 +1225,7 @@
             "glowStrength": 0.85,
             "blueBias": 0.82,
             "threshold": 0.44,
-            "radius": 12.0,
+            "radius": 12,
             "atmosphere": 0.24,
             "filmGrain": 0.12,
             "animated": false
@@ -1308,7 +1308,7 @@
             "colorProfile": "cmos_2006",
             "lumaNoise": 0.24,
             "chromaNoise": 0.36,
-            "highlightClip": 0.80,
+            "highlightClip": 0.8,
             "edgeSharpen": 0.65,
             "grainSize": 1.5,
             "animatedNoise": false
@@ -1381,8 +1381,8 @@
           "params": {
             "mode": "step_frame",
             "targetFps": 12,
-            "ghostDecay": 0.0,
-            "interlaceStrength": 0.0,
+            "ghostDecay": 0,
+            "interlaceStrength": 0,
             "fieldLines": 480,
             "flipFieldParity": false
           }
@@ -1426,6 +1426,794 @@
             "mosquitoNoise": 0.65,
             "passes": 4,
             "realCpuJpegOnExport": true
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "crt_pvm_hyllian",
+      "name": "Sony PVM 特丽珑监视器",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1994",
+      "description": "基于 MIT CRT-Hyllian：广电级索尼特丽珑竖向光栅、水平抗振铃锐化与锋利高亮扫描线",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "pvm_n1",
+          "shaderId": "downsample",
+          "label": "240p RGB 监视器输入",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "targetWidth": 320,
+            "targetHeight": 240,
+            "lockAspect": true,
+            "filterMode": "linear"
+          }
+        },
+        {
+          "id": "pvm_n2",
+          "shaderId": "display_crt_hyllian",
+          "label": "Sony PVM 特丽珑光栅",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "scanlineStrength": 0.64,
+            "beamWidth": 0.86,
+            "apertureMask": 0.44,
+            "sharpness": 0.75,
+            "phosphorGlow": 0.34,
+            "vignette": 0.22
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "ibm_green_crt",
+      "name": "IBM 5151 荧光绿终端",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1985",
+      "description": "80 年代经典 P39 长余晖荧光绿单色 CRT 监视器：阴极射线拖影、球面管与扫描线",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "ibm_n1",
+          "shaderId": "display_phosphor_terminal",
+          "label": "IBM P39 荧光绿 CRT",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "phosphorType": "p39_green",
+            "curvature": 0.36,
+            "scanlines": 0.48,
+            "bloom": 0.56,
+            "contrast": 1.18,
+            "animated": false
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "amber_crt_terminal",
+      "name": "80s 琥珀磷光终端",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1987",
+      "description": "经典 Wyse / 银行工作站 P3 琥珀橙色单色显像管，温暖高反差荧光辉光",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "amb_n1",
+          "shaderId": "display_phosphor_terminal",
+          "label": "Wyse P3 琥珀 CRT",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "phosphorType": "p3_amber",
+            "curvature": 0.34,
+            "scanlines": 0.46,
+            "bloom": 0.58,
+            "contrast": 1.16,
+            "animated": false
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "pc98_16color",
+      "name": "PC-9801 日系像素风",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1992",
+      "description": "90 年代日系 PC-9801 视觉小说 / AVG 经典 16 色暖调抖动与 400 线微扫描纹",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "pc98_n1",
+          "shaderId": "downsample",
+          "label": "PC-98 分辨率 320×200",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "targetWidth": 320,
+            "targetHeight": 200,
+            "lockAspect": true,
+            "filterMode": "nearest"
+          }
+        },
+        {
+          "id": "pc98_n2",
+          "shaderId": "display_retro_palette",
+          "label": "PC-9801 16色硬件抖动",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "systemMode": "pc98",
+            "ditherAmount": 0.92,
+            "contrast": 1.08,
+            "scanlines": 0.16
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "cga_retro_pc",
+      "name": "IBM CGA 四色复古机",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1984",
+      "description": "早期 DOS 标志性青/品/白/黑四色 CGA 显卡调色板 + Bayer 4×4 硬件抖动",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "cga_n1",
+          "shaderId": "downsample",
+          "label": "CGA 320×200 分辨率",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "targetWidth": 320,
+            "targetHeight": 200,
+            "lockAspect": true,
+            "filterMode": "nearest"
+          }
+        },
+        {
+          "id": "cga_n2",
+          "shaderId": "display_retro_palette",
+          "label": "IBM CGA 青品白黑 4 色",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "systemMode": "cga",
+            "ditherAmount": 0.96,
+            "contrast": 1.12,
+            "scanlines": 0.18
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "c64_pepto_16",
+      "name": "Commodore 64 复古微机",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1983",
+      "description": "经典 C64 Pepto 16 色低饱和温润色板 + 有序抖动，还原 80 年代欧美家用微机美学",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "c64_n1",
+          "shaderId": "downsample",
+          "label": "C64 240p 像素画幅",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "targetWidth": 280,
+            "targetHeight": 200,
+            "lockAspect": true,
+            "filterMode": "nearest"
+          }
+        },
+        {
+          "id": "c64_n2",
+          "shaderId": "display_retro_palette",
+          "label": "C64 Pepto 16 色板",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "systemMode": "c64",
+            "ditherAmount": 0.86,
+            "contrast": 1.06,
+            "scanlines": 0.14
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "ascii_ansi_color",
+      "name": "BBS / ANSI 彩色字符画",
+      "category": "special",
+      "era": "early_90s",
+      "yearLabel": "1992",
+      "description": "基于 MIT glsl-ascii-filter：纯 GPU 实时 5×5 点阵字符画，保留原图 ANSI 终端霓虹色彩",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "asc_c1",
+          "shaderId": "display_ascii_terminal",
+          "label": "ANSI 彩色字符终端",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "colorMode": "ansi_color",
+            "cellSize": 10,
+            "contrast": 1.22,
+            "bgOpacity": 0.2,
+            "invertLuma": false
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "ascii_green_terminal",
+      "name": "黑客终端 ASCII 绿字",
+      "category": "special",
+      "era": "early_90s",
+      "yearLabel": "1988",
+      "description": "VT100 / 赛博终端黑底荧光绿字符矩阵，照片与视频均可 60fps 实时转换",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "asc_g1",
+          "shaderId": "display_ascii_terminal",
+          "label": "VT100 绿字 ASCII",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "colorMode": "hacker_green",
+            "cellSize": 9,
+            "contrast": 1.28,
+            "bgOpacity": 0.12,
+            "invertLuma": false
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "newsprint_cmyk_halftone",
+      "name": "CMYK 网点旧报纸 / 美漫",
+      "category": "print",
+      "era": "early_90s",
+      "yearLabel": "1986",
+      "description": "基于 MIT Stefan Gustavson 半调算法：C15°/M75°/Y0°/K45° 旋转网点与泛黄新闻纸（支持切黑白旧报 / 波普美漫）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "ht_n1",
+          "shaderId": "print_cmyk_halftone",
+          "label": "CMYK 四色旋转网点",
+          "stage": "sensor",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "printMode": "cmyk_color",
+            "dotFrequency": 78,
+            "inkGain": 1.06,
+            "paperWarmth": 0.62,
+            "dotSoftness": 0.2
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "super8_home_movie",
+      "name": "Super 8 家庭放映机",
+      "category": "camera",
+      "era": "early_90s",
+      "yearLabel": "1982",
+      "description": "Kodachrome 暖调胶卷、18fps 片门抖动、乳剂划痕灰尘、快门闪烁与经典 8mm 圆角遮罩",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "s8_n1",
+          "shaderId": "optics_super8_film",
+          "label": "Super 8mm 放映机光学",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "warmth": 0.78,
+            "grain": 0.56,
+            "scratchAmount": 0.45,
+            "gateMask": 0.88,
+            "flicker": 0.22,
+            "animated": true
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "polaroid_sx70",
+      "name": "宝丽来 SX-70 拍立得",
+      "category": "camera",
+      "era": "early_90s",
+      "yearLabel": "1988",
+      "description": "一次成像化学相纸：暗部青绿雾化、奶油暖高光、镜头边缘柔焦与经典宽底白边相框",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "pol_n1",
+          "shaderId": "camera_instant_polaroid",
+          "label": "Polaroid SX-70 相纸",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "fadeLift": 0.22,
+            "shadowTeal": 0.7,
+            "highlightCream": 0.66,
+            "lensSoftness": 0.48,
+            "borderFrame": true
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "technicolor_2strip",
+      "name": "特艺彩色老电影 (Technicolor)",
+      "category": "special",
+      "era": "early_90s",
+      "yearLabel": "1980",
+      "description": "复古双色染印法电影色彩：标志性绯红与祖母绿青染印质感（可切换普鲁士蓝晒 / 暗房银盐）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "tc_n1",
+          "shaderId": "optics_technicolor_cyanotype",
+          "label": "双色特艺彩染印",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "processMode": "technicolor",
+            "intensity": 0.94,
+            "contrast": 1.12,
+            "paperGrain": 0.26,
+            "vignette": 0.34
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "cyanotype_blueprint",
+      "name": "普鲁士蓝晒暗房 (Cyanotype)",
+      "category": "print",
+      "era": "early_90s",
+      "yearLabel": "1983",
+      "description": "经典铁氰化物日光印相工艺：深邃普鲁士蓝与温润棉纸高光肌理",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "cy_n1",
+          "shaderId": "optics_technicolor_cyanotype",
+          "label": "普鲁士蓝晒显影",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "processMode": "cyanotype",
+            "intensity": 0.98,
+            "contrast": 1.16,
+            "paperGrain": 0.34,
+            "vignette": 0.28
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "crt_vga_beans",
+      "name": "90s 电脑 VGA 球面显像管",
+      "category": "display",
+      "era": "late_90s",
+      "yearLabel": "1996",
+      "description": "参考 MIT aduffey/crt-beans：480p 倍线细腻扫描线与 9300K 微机房 15 寸球面显像管",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "vga_n1",
+          "shaderId": "display_crt_vga",
+          "label": "VGA 480p 球面 CRT",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "lineCount": 480,
+            "scanlineDepth": 0.36,
+            "dotPitchMask": 0.24,
+            "curvature": 0.2,
+            "coolWhitePoint": 0.58,
+            "halation": 0.28
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "crt_amiga_lola",
+      "name": "Amiga 1084S 模拟融合显像",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1990",
+      "description": "参考 MIT lola-retro：复合模拟视频抖动融合平滑渐变、1px 竖纹彩虹闪烁与暖色显像管",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "amg_n1",
+          "shaderId": "downsample",
+          "label": "Amiga 320×256 输入",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "targetWidth": 320,
+            "targetHeight": 256,
+            "lockAspect": true,
+            "filterMode": "linear"
+          }
+        },
+        {
+          "id": "amg_n2",
+          "shaderId": "display_amiga_composite",
+          "label": "Amiga 1084S 复合显像",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "ditherMelt": 0.8,
+            "rainbowShimmer": 0.46,
+            "scanlineBloom": 0.66,
+            "saturation": 1.14,
+            "animated": false
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "dmg_perfect_shadow",
+      "name": "DMG 立体投影点阵屏",
+      "category": "display",
+      "era": "early_90s",
+      "yearLabel": "1989",
+      "description": "参考 MIT perfect-retroshaders (dmg-perfect)：深色像素在反光底板投出真实斜向阴影，质感立体",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "dmgp_n1",
+          "shaderId": "downsample",
+          "label": "DMG 160×144 点阵",
+          "stage": "spatial",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "targetWidth": 160,
+            "targetHeight": 144,
+            "lockAspect": true,
+            "filterMode": "nearest"
+          }
+        },
+        {
+          "id": "dmgp_n2",
+          "shaderId": "display_dmg_perfect",
+          "label": "DMG 立体投影液晶",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "paletteStyle": "classic_dmg",
+            "shadowDepth": 0.66,
+            "gridGap": 0.16,
+            "contrast": 1.14,
+            "dither": true
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "eink_paper_reader",
+      "name": "Kindle / E-Ink 电子墨水屏",
+      "category": "display",
+      "era": "late_2000s",
+      "yearLabel": "2007",
+      "description": "16 阶哑光电泳电子纸灰度、微胶囊纹理、暖色阅读灯与轻微翻页残影",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "eink_n1",
+          "shaderId": "display_eink_screen",
+          "label": "E-Ink 16 阶电子纸",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "warmLight": 0.36,
+            "ghosting": 0.18,
+            "paperGrain": 0.4,
+            "contrast": 1.18,
+            "dither": 0.94
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "vx1000_fisheye",
+      "name": "90s 滑板鱼眼 (VX1000)",
+      "category": "camera",
+      "era": "late_90s",
+      "yearLabel": "1997",
+      "description": "Sony VX1000 + Century MK1 Death Lens 广角鱼眼桶形畸变、标志性遮光罩黑角与紫绿边缘色散",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "vx_n1",
+          "shaderId": "optics_vx1000_fisheye",
+          "label": "VX1000 MK1 鱼眼镜头",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "distortion": 0.7,
+            "zoom": 1.06,
+            "hoodVignette": 0.8,
+            "chromatic": 0.62,
+            "crispness": 0.34
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "flir_thermal_cam",
+      "name": "FLIR 红外热成像仪",
+      "category": "special",
+      "era": "mid_2000s",
+      "yearLabel": "2002",
+      "description": "铁红（Ironbow）热成像伪彩、红外热晕扩散、微测辐射噪点与中心测温十字准星（可切白热/彩虹）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "flir_n1",
+          "shaderId": "camera_flir_thermal",
+          "label": "FLIR 铁红热成像",
+          "stage": "sensor",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "palette": "ironbow",
+            "sensitivity": 1.28,
+            "thermalGlow": 0.42,
+            "noise": 0.18,
+            "reticle": true,
+            "animated": false
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "nvg_night_vision",
+      "name": "军用微光夜视仪 (NVG)",
+      "category": "camera",
+      "era": "late_90s",
+      "yearLabel": "1999",
+      "description": "三代像增强管双筒圆形目镜、P43 荧光绿高增益放大、强光溢光与雪花噪点（可切白磷/单筒）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "nvg_n1",
+          "shaderId": "camera_nvg_goggles",
+          "label": "NVG 双筒微光夜视",
+          "stage": "sensor",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "tubePhosphor": "p43_green",
+            "maskStyle": "dual",
+            "gain": 1.4,
+            "noise": 0.38,
+            "halo": 0.56,
+            "animated": false
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "anaglyph_3d_dubois",
+      "name": "红蓝 3D 立体眼镜 (Dubois)",
+      "category": "special",
+      "era": "early_90s",
+      "yearLabel": "1988",
+      "description": "Eric Dubois 优化矩阵红青 3D 立体错位，保留自然肤色不刺眼（可切琥珀蓝 3D）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "ana_n1",
+          "shaderId": "optics_anaglyph_3d",
+          "label": "Dubois 红青 3D 立体",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "anaglyphMode": "dubois",
+            "separation": 0.013,
+            "edgeBoost": 0.45,
+            "vignette": 0.2
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "kodak_aerochrome_ir",
+      "name": "Kodak Aerochrome 红外胶片",
+      "category": "camera",
+      "era": "early_90s",
+      "yearLabel": "1985",
+      "description": "传奇红外伪彩胶卷：绿色植被映射为梦幻绯红与洋红，天空深青蓝，自带超现实大片感",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "aero_n1",
+          "shaderId": "optics_film_stocks",
+          "label": "Aerochrome 红外伪彩",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "stockMode": "aerochrome",
+            "intensity": 0.96,
+            "grain": 0.34,
+            "vignette": 0.28,
+            "halation": 0.2
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "lomo_cross_process",
+      "name": "Lomo 负冲 (Cross-Process)",
+      "category": "camera",
+      "era": "late_90s",
+      "yearLabel": "1998",
+      "description": "E-6 反转片错冲 C-41 药水：暗部冷青绿、高光酸黄、强对比重暗角，千禧独立电影味",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "lomo_n1",
+          "shaderId": "optics_film_stocks",
+          "label": "Lomo 负冲发色",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "stockMode": "cross_process",
+            "intensity": 0.94,
+            "grain": 0.4,
+            "vignette": 0.56,
+            "halation": 0.25
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "cinestill_800t_night",
+      "name": "CineStill 800T 钨丝电影卷",
+      "category": "camera",
+      "era": "mid_2000s",
+      "yearLabel": "2006",
+      "description": "夜景电影神器：3200K 钨丝灯青蓝阴影、霓虹高光红晕溢出与细密电影颗粒",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "cs8_n1",
+          "shaderId": "optics_film_stocks",
+          "label": "CineStill 800T 夜景",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "stockMode": "cinestill_800t",
+            "intensity": 0.96,
+            "grain": 0.36,
+            "vignette": 0.32,
+            "halation": 0.78
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "kuwahara_oil_anime",
+      "name": "Kuwahara 厚涂油画 / 动漫风",
+      "category": "special",
+      "era": "mid_2000s",
+      "yearLabel": "2004",
+      "description": "边缘保持 Kuwahara 笔触滤波 + 轻亚麻画布肌理，实时转成油画厚涂与动画背景风",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "kuw_n1",
+          "shaderId": "art_kuwahara_paint",
+          "label": "Kuwahara 笔触厚涂",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "radius": 4,
+            "saturation": 1.24,
+            "canvasTex": 0.22,
+            "blend": 1
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "xdog_ink_sketch",
+      "name": "XDoG 钢笔淡彩 / 漫画线稿",
+      "category": "print",
+      "era": "early_90s",
+      "yearLabel": "1994",
+      "description": "Winnemöller 扩展高斯差分：干净锐利钢笔轮廓 + 轻盈水彩淡彩（可切黑白钢笔 / 日漫网点稿）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "xdog_n1",
+          "shaderId": "art_xdog_sketch",
+          "label": "XDoG 钢笔淡彩",
+          "stage": "sensor",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "sketchStyle": "watercolor_ink",
+            "edgeGain": 1.48,
+            "threshold": 0.52,
+            "washMix": 0.72,
+            "paperTone": 0.56
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "xerox_photocopy_zine",
+      "name": "Xerox 复印机 / 热敏小票",
+      "category": "print",
+      "era": "early_90s",
+      "yearLabel": "1993",
+      "description": "90 年代地下 Zine 影印机高对比碳粉飞墨与黑边（节点内可一键切换为「便利店热敏小票」）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "xer_n1",
+          "shaderId": "print_xerox_thermal",
+          "label": "Xerox 碳粉影印 / 热敏",
+          "stage": "sensor",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "deviceMode": "xerox_zine",
+            "exposure": 0.48,
+            "contrast": 2.35,
+            "tonerNoise": 0.56,
+            "paperWear": 0.54
           }
         }
       ]
