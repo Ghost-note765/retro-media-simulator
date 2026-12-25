@@ -21,6 +21,8 @@ export interface FilterNodeConfig {
   stage: FilterStage;         // 分类标签（仅作归类标识，不限制用户拖拽顺序）
   enabled: boolean;           // 独立开关
   sampling: SamplingMode;     // 输入纹理采样方式（像素模式必须为 nearest）
+  /** Optional per-node wet/dry effect opacity (0..1, default 1.0) */
+  opacity?: number;
   params: Record<string, ParamValue>;
 }
 
@@ -149,14 +151,14 @@ export const CATEGORY_LABELS: Record<PresetCategory, string> = {
 export const ERA_ORDER: FilterEra[] = ['early_90s', 'late_90s', 'mid_2000s', 'late_2000s'];
 
 export const ERA_LABELS: Record<FilterEra, string> = {
-  early_90s: '1989–1996 模拟早期',
+  early_90s: '1980–1996 模拟早期',
   late_90s: '1997–2002 掌机 / DV',
   mid_2000s: '2003–2006 CCD / 手机',
   late_2000s: '2007–2010 早期网视',
 };
 
 export const ERA_SHORT_LABELS: Record<FilterEra, string> = {
-  early_90s: '89–96',
+  early_90s: '80–96',
   late_90s: '97–02',
   mid_2000s: '03–06',
   late_2000s: '07–10',

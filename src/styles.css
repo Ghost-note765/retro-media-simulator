@@ -3242,8 +3242,9 @@ input[type="range"]:focus {
   flex-direction: column;
   gap: 7px;
 }
-.node-preset-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.node-preset-title { display: flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 650; color: var(--text); }
+.node-preset-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.node-preset-title { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; font-size: 11.5px; font-weight: 650; color: var(--text); min-width: 0; }
+.node-preset-title > span:first-child { white-space: nowrap; }
 .node-preset-count {
   font-family: var(--font-mono);
   font-size: 10px;
@@ -3252,6 +3253,8 @@ input[type="range"]:focus {
   background: var(--bg);
   border: 1px solid var(--border);
   color: var(--text-dim);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .node-preset-form { display: flex; align-items: center; gap: 5px; }
 .node-preset-input {
@@ -3440,3 +3443,52 @@ input[type="range"]:focus {
   background: var(--surface-2);
 }
 .crop-footer-right { display: flex; align-items: center; gap: 8px; }
+
+
+/* === v1.0.7 Global Wet/Dry Mix Bar & Per-Node Opacity === */
+.global-mix-bar {
+  padding: 8px 10px;
+  border-radius: var(--radius-btn);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  box-shadow: var(--bevel-inset);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.global-mix-bar .mono-val,
+.node-opacity-row .mono-val {
+  appearance: none;
+  background: var(--bg);
+  color: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 1px 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.global-mix-bar .mono-val:hover,
+.node-opacity-row .mono-val:hover {
+  border-color: var(--accent);
+}
+
+.global-mix-label {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.node-opacity-row {
+  padding-bottom: 6px;
+  margin-bottom: 4px;
+  border-bottom: 1px dashed var(--border);
+}
+
+.batch-queue-bar {
+  flex-wrap: wrap;
+  gap: 6px;
+}

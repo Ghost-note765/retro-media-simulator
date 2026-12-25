@@ -1,3 +1,5 @@
+import type { ExifCaptureDate } from '../engine/ExifReader';
+
 export type MediaKind = 'image' | 'gif' | 'video' | 'demo_video';
 
 export interface MediaInfo {
@@ -8,6 +10,7 @@ export interface MediaInfo {
   fileBytes?: number;
   durationSec?: number;
   frameCount?: number;
+  exifDate?: ExifCaptureDate | null;
   isBuiltInSample: boolean;
 }
 
@@ -30,6 +33,8 @@ export interface ExportResizeOptions {
   resizeSampling?: ExportResizeSampling;
 }
 
+export type RetroAudioMode = 'original' | 'tape_lofi' | 'phone_8khz';
+
 export interface ExportOptions {
   format: ExportFormat;
   quality: number; // 0.1 - 1.0 for jpeg
@@ -41,7 +46,10 @@ export interface ExportOptions {
   gifFps: number; // e.g. 8, 10, 12, 15
   gifDither: boolean;
   videoContainerFps: 24 | 30;
+  clipStartSec?: number; // start offset in seconds for gif/video trim
   clipDurationSec: number; // used for gif / video / demo_video export
+  keepVideoAudio?: boolean; // retain original audio track when exporting a video
+  retroAudioMode?: RetroAudioMode; // deterministic Web Audio lo-fi filter (zero AI)
   /** Android native APK: save directly into MediaStore gallery (Pictures/RetroMediaSim or Movies/RetroMediaSim) by default */
   saveToGallery?: boolean;
   /** Android native APK: optionally open OS share sheet after saving to gallery */

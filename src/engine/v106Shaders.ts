@@ -4,7 +4,6 @@ import displayCrtHyllianFrag from '../shaders/display/display_crt_hyllian.frag?r
 import displayPhosphorTerminalFrag from '../shaders/display/display_phosphor_terminal.frag?raw';
 import displayAsciiTerminalFrag from '../shaders/display/display_ascii_terminal.frag?raw';
 import displayRetroPaletteFrag from '../shaders/spatial/display_retro_palette.frag?raw';
-import printCmykHalftoneFrag from '../shaders/print/print_cmyk_halftone.frag?raw';
 import opticsSuper8FilmFrag from '../shaders/optics/optics_super8_film.frag?raw';
 import cameraInstantPolaroidFrag from '../shaders/camera/camera_instant_polaroid.frag?raw';
 import opticsTechnicolorCyanotypeFrag from '../shaders/optics/optics_technicolor_cyanotype.frag?raw';
@@ -480,82 +479,6 @@ export const V106_SHADER_DEFINITIONS: ShaderDefinition[] = [
     }
   ],
   fragmentSource: displayRetroPaletteFrag,
-},
-{
-  "shaderId": "print_cmyk_halftone",
-  "label": "CMYK 旋转网点 / 复古美漫波普",
-  "stage": "sensor",
-  "era": "early_90s",
-  "yearLabel": "1986",
-  "description": "参考 MIT Stefan Gustavson 半调算法：C15°/M75°/Y0°/K45° 四色旋转网点印刷、黑白旧报纸与复古美漫波普网点",
-  "defaultSampling": "linear",
-  "params": [
-    {
-      "key": "printMode",
-      "label": "网点印刷类型",
-      "type": "enum",
-      "group": "basic",
-      "defaultValue": "cmyk_color",
-      "options": [
-        {
-          "value": "cmyk_color",
-          "label": "CMYK 四色报刊网点",
-          "intValue": 0
-        },
-        {
-          "value": "bw_news",
-          "label": "黑白老报纸 45° 网点",
-          "intValue": 1
-        },
-        {
-          "value": "pop_comic",
-          "label": "美漫 / 波普复古网点",
-          "intValue": 2
-        }
-      ]
-    },
-    {
-      "key": "dotFrequency",
-      "label": "网点密度（线数）",
-      "type": "float",
-      "group": "basic",
-      "defaultValue": 78,
-      "min": 30,
-      "max": 160,
-      "step": 2
-    },
-    {
-      "key": "inkGain",
-      "label": "油墨网点扩大",
-      "type": "float",
-      "group": "basic",
-      "defaultValue": 1.05,
-      "min": 0.7,
-      "max": 1.4,
-      "step": 0.02
-    },
-    {
-      "key": "paperWarmth",
-      "label": "新闻纸泛黄暖度",
-      "type": "float",
-      "group": "basic",
-      "defaultValue": 0.58,
-      "min": 0,
-      "max": 1,
-      "step": 0.04
-    },
-    {
-      "key": "dotSoftness",
-      "label": "网点边缘柔和度",
-      "type": "float",
-      "group": "advanced",
-      "defaultValue": 0.22,
-      "min": 0.05,
-      "max": 0.5,
-      "step": 0.02
-    }
-  ],
-  fragmentSource: printCmykHalftoneFrag,
 },
 {
   "shaderId": "optics_super8_film",

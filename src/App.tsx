@@ -15,6 +15,7 @@ import {
   ViewportCanvas,
   type ViewportHandle,
 } from './components/ViewportCanvas';
+import { readJpegExifDate } from './engine/ExifReader';
 import { decodeGifArrayBuffer } from './engine/GifDecoder';
 import { generateSampleCanvas, type SamplePatternId } from './engine/SampleImageGenerator';
 import { useAppUpdate } from './hooks/useAppUpdate';
@@ -51,6 +52,9 @@ export const App: React.FC = () => {
 
   const [mediaSource, setMediaSource] = useState<ActiveMediaSource | null>(null);
   const [mediaVersion, setMediaVersion] = useState(0);
+  const [batchFiles, setBatchFiles] = useState<File[]>([]);
+  const [batchIndex, setBatchIndex] = useState(0);
+  const [visiblePresetIds, setVisiblePresetIds] = useState<string[]>([]);
   const [noticeBanner, setNoticeBanner] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
   const [renderStats, setRenderStats] = useState<RenderStats | null>(null);
 
@@ -203,10 +207,12 @@ export const App: React.FC = () => {
       return;
     }
 
-    // 3. Static Image (cap mobile GPU source texture cleanly at 2048px preserving exact aspect ratio to prevent Android WebGL 0x9242 OOM)
+    // 3. Static Image (cap mobile GPU source texture cleanly at 2048px preserving exact aspect ratio + extract real EXIF capture date)
+    const exifPromise = readJpegExifDate(file);
     const url = URL.createObjectURL(file);
     const img = new Image();
-    img.onload = () => {
+    img.onload = async () => {
+      const exifDate = await exifPromise;
       const maxEdge = Math.max(img.naturalWidth, img.naturalHeight);
       const isMobileEnv = Capacitor.isNativePlatform() || window.innerWidth < 768;
       const capEdge = isMobileEnv ? 2048 : 4096;
@@ -240,6 +246,7 @@ export const App: React.FC = () => {
           width,
           height,
           fileBytes: file.size,
+          exifDate,
           isBuiltInSample: false,
         },
       });
@@ -299,7 +306,79 @@ export const App: React.FC = () => {
     []
   );
 
-  const { thumbnails } = usePresetThumbnails(store.allPresets, thumbSource, renderPresetThumbCb);
+  const handleImportFileList = useCallback(
+    (files: File[]) => {
+      if (files.length === 0) return;
+      if (files.length === 1) {
+        setBatchFiles([]);
+        setBatchIndex(0);
+        void handleImportFile(files[0]);
+        return;
+      }
+      const images = files.filter(
+        (f) => f.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp)$/i.test(f.name)
+      );
+      if (images.length >= 2) {
+        setBatchFiles(images);
+        setBatchIndex(0);
+        void handleImportFile(images[0]);
+      } else {
+        setBatchFiles([]);
+        setBatchIndex(0);
+        void handleImportFile(files[0]);
+      }
+    },
+    [handleImportFile]
+  );
+
+  const handleAddBatchFiles = useCallback(
+    (added: File[]) => {
+      if (added.length === 0) return;
+      setBatchFiles((prev) => {
+        const merged = [...prev, ...added];
+        if (prev.length === 0 && merged.length > 0) {
+          setBatchIndex(0);
+          void handleImportFile(merged[0]);
+        }
+        return merged;
+      });
+    },
+    [handleImportFile]
+  );
+
+  const handleSelectBatchIndex = useCallback(
+    (nextIdx: number) => {
+      if (batchFiles.length === 0) return;
+      const clamped = (nextIdx + batchFiles.length) % batchFiles.length;
+      setBatchIndex(clamped);
+      void handleImportFile(batchFiles[clamped]);
+    },
+    [batchFiles, handleImportFile]
+  );
+
+  const { thumbnails } = usePresetThumbnails(
+    store.allPresets,
+    thumbSource,
+    renderPresetThumbCb,
+    visiblePresetIds
+  );
+
+  // Sync imported photo's real EXIF capture date into any overlay_timestamp node automatically
+  useEffect(() => {
+    const exif = mediaSource?.info?.exifDate;
+    if (!exif) return;
+    const tsNode = store.nodes.find((n) => n.shaderId === 'overlay_timestamp');
+    if (!tsNode) return;
+    store.applyNodeParams(tsNode.id, {
+      ...tsNode.params,
+      year: exif.year,
+      month: exif.month,
+      day: exif.day,
+      hour: exif.hour,
+      minute: exif.minute,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mediaSource?.info?.exifDate]);
 
   // P1 #9: Desktop keyboard shortcuts
   useEffect(() => {
@@ -449,10 +528,11 @@ export const App: React.FC = () => {
       ref={fileInputRef}
       type="file"
       accept="image/*,video/*"
+      multiple
       hidden
       onChange={(e) => {
-        const file = e.target.files?.[0];
-        if (file) void handleImportFile(file);
+        const files = Array.from(e.target.files ?? []);
+        if (files.length > 0) handleImportFileList(files);
         e.target.value = '';
       }}
     />
@@ -463,12 +543,21 @@ export const App: React.FC = () => {
       ref={viewportRef}
       nodes={store.nodes}
       previewNodes={previewNodes}
+      globalMix={store.globalMix}
       mediaSource={mediaSource}
       zoomMode={zoomMode}
       onZoomModeChange={setZoomMode}
       externalHoldCompare={spaceCompare}
-      onImportFile={(f) => void handleImportFile(f)}
-      onSelectSample={loadSample}
+      onImportFile={(f) => {
+        setBatchFiles([]);
+        setBatchIndex(0);
+        void handleImportFile(f);
+      }}
+      onSelectSample={(pat) => {
+        setBatchFiles([]);
+        setBatchIndex(0);
+        loadSample(pat);
+      }}
       onStatsChange={setRenderStats}
       layout={layout.resolvedLayout}
     />
@@ -502,6 +591,7 @@ export const App: React.FC = () => {
       onDeleteCustom={store.deleteCustomPreset}
       onImportJson={store.importPresetJson}
       onExportJson={store.exportCurrentChainJson}
+      onVisiblePresetIdsChange={setVisiblePresetIds}
     />
   );
 
@@ -540,6 +630,9 @@ export const App: React.FC = () => {
       onBeginParamEdit={store.beginParamEdit}
       onCommitParamEdit={store.commitParamEdit}
       onUpdateParam={store.updateNodeParam}
+      onUpdateNodeOpacity={store.updateNodeOpacity}
+      globalMix={store.globalMix}
+      onChangeGlobalMix={store.setGlobalMix}
       onSetSampling={store.setNodeSampling}
       onResetParams={store.resetNodeParams}
       onApplyNodeParams={store.applyNodeParams}
@@ -553,6 +646,17 @@ export const App: React.FC = () => {
       inline={inline}
       defaultFilename={defaultExportName}
       mediaInfo={mediaInfo}
+      sourceVideoEl={mediaSource?.kind === 'video' ? mediaSource.video : null}
+      batchFiles={batchFiles}
+      presetSuffix={store.activePresetId ?? 'custom'}
+      onAddBatchFiles={handleAddBatchFiles}
+      onClearBatch={() => {
+        setBatchFiles([]);
+        setBatchIndex(0);
+      }}
+      onRenderExternalForBatch={(src, w, h, s, resizeOpts) =>
+        viewportRef.current?.renderExternalSourceToData(src, w, h, s, resizeOpts) ?? null
+      }
       nodes={store.nodes}
       stats={renderStats}
       onRequestImageData={(scale, resizeOpts) =>
@@ -737,6 +841,55 @@ export const App: React.FC = () => {
               </button>
               <button type="button" className="mini-btn" onClick={appUpdate.dismissBanner}>
                 稍后
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Batch Queue Banner when 2+ images are loaded for batch processing */}
+        {batchFiles.length >= 2 && (
+          <div className="notice-bar kind-info batch-queue-bar" role="status">
+            <span>
+              批量队列：{batchIndex + 1} / {batchFiles.length} 张（{batchFiles[batchIndex]?.name}）
+            </span>
+            <div className="notice-actions">
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => handleSelectBatchIndex(batchIndex - 1)}
+              >
+                ‹ 上一张
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => handleSelectBatchIndex(batchIndex + 1)}
+              >
+                下一张 ›
+              </button>
+              <button
+                type="button"
+                className="primary-mini-btn"
+                onClick={() => {
+                  if (isMobilePortrait || isMobileLandscape) {
+                    setActiveTab('export');
+                    setSheetExpanded(true);
+                  } else {
+                    setExportOpen(true);
+                  }
+                }}
+              >
+                批量导出 ({batchFiles.length})
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => {
+                  setBatchFiles([]);
+                  setBatchIndex(0);
+                }}
+              >
+                退出批量
               </button>
             </div>
           </div>

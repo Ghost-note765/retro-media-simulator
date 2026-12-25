@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CATEGORY_LABELS,
   ERA_LABELS,
@@ -30,6 +30,7 @@ interface PresetGridProps {
   onDeleteCustom: (presetId: string) => void;
   onImportJson: (jsonText: string) => { ok: boolean; message: string };
   onExportJson: (name: string, description: string) => string;
+  onVisiblePresetIdsChange?: (ids: string[]) => void;
 }
 
 const CAT_COLORS: Record<PresetCategory, string> = {
@@ -63,6 +64,7 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
   onDeleteCustom,
   onImportJson,
   onExportJson,
+  onVisiblePresetIdsChange,
 }) => {
   const [filterDimension, setFilterDimension] = useState<FilterDimension>('category');
   const [selectedCat, setSelectedCat] = useState<CategoryTab>('all');
@@ -75,6 +77,8 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
   const [saveDesc, setSaveDesc] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const listContainerRef = useRef<HTMLDivElement | null>(null);
+  const visibleIdsRef = useRef<Set<string>>(new Set());
 
   const categoryTabs: { id: CategoryTab; label: string }[] = [
     { id: 'all', label: '全部' },
@@ -146,6 +150,50 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
 
     return list;
   }, [favoriteIds, filterDimension, presets, recentIds, search, selectedCat, selectedEra, yearSortAsc]);
+
+  // Prioritize thumbnails currently visible in the preset scroll viewport via IntersectionObserver
+  useEffect(() => {
+    if (!onVisiblePresetIdsChange) return;
+    const root = listContainerRef.current;
+    if (!root) return;
+
+    // Immediately prioritize the first 10 filtered cards on filter/sort switch
+    const initialIds = filtered.slice(0, 10).map((p) => p.presetId);
+    visibleIdsRef.current = new Set(initialIds);
+    onVisiblePresetIdsChange(initialIds);
+
+    if (typeof IntersectionObserver === 'undefined') return;
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        let changed = false;
+        for (const entry of entries) {
+          const id = (entry.target as HTMLElement).dataset.presetId;
+          if (!id) continue;
+          if (entry.isIntersecting) {
+            if (!visibleIdsRef.current.has(id)) {
+              visibleIdsRef.current.add(id);
+              changed = true;
+            }
+          } else if (visibleIdsRef.current.has(id)) {
+            visibleIdsRef.current.delete(id);
+            changed = true;
+          }
+        }
+        if (changed) {
+          onVisiblePresetIdsChange(Array.from(visibleIdsRef.current));
+        }
+      },
+      { root, rootMargin: '120px' }
+    );
+
+    const cards = root.querySelectorAll<HTMLElement>('[data-preset-id]');
+    cards.forEach((el) => io.observe(el));
+
+    return () => {
+      io.disconnect();
+    };
+  }, [filtered, onVisiblePresetIdsChange, variant]);
 
   const flashToast = (msg: string) => {
     setToast(msg);
@@ -409,6 +457,7 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
 
       {/* Thumbnail cards */}
       <div
+        ref={listContainerRef}
         className={variant === 'horizontal' ? 'preset-thumb-strip' : 'preset-thumb-grid'}
         onMouseLeave={() => onHoverPreset?.(null)}
       >
@@ -426,6 +475,7 @@ export const PresetGrid: React.FC<PresetGridProps> = ({
           return (
             <div
               key={preset.presetId}
+              data-preset-id={preset.presetId}
               className={`preset-card preset-thumb-card ${isActive ? 'active' : ''}`}
               title={`${preset.name}${preset.yearLabel ? ` (${preset.yearLabel})` : ''} — ${preset.description}`}
               role="button"

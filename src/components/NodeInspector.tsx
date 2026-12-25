@@ -18,6 +18,9 @@ interface NodeInspectorProps {
   onBeginParamEdit: () => void;
   onCommitParamEdit: () => void;
   onUpdateParam: (nodeId: string, key: string, value: ParamValue, recordImmediately?: boolean) => void;
+  onUpdateNodeOpacity?: (nodeId: string, opacity: number, recordImmediately?: boolean) => void;
+  globalMix?: number;
+  onChangeGlobalMix?: (mix: number) => void;
   onSetSampling: (nodeId: string, sampling: SamplingMode) => void;
   onResetParams: (nodeId: string) => void;
   onApplyNodeParams?: (nodeId: string, params: Record<string, ParamValue>) => void;
@@ -44,6 +47,9 @@ export const NodeInspector: React.FC<NodeInspectorProps> = ({
   onBeginParamEdit,
   onCommitParamEdit,
   onUpdateParam,
+  onUpdateNodeOpacity,
+  globalMix = 1.0,
+  onChangeGlobalMix,
   onSetSampling,
   onResetParams,
   onApplyNodeParams,
@@ -233,8 +239,40 @@ export const NodeInspector: React.FC<NodeInspectorProps> = ({
     );
   };
 
+  const nodeOpacity = typeof node.opacity === 'number' ? node.opacity : 1.0;
+  const isCropNode = node.shaderId === 'spatial_crop';
+
   return (
     <div className="inspector-root">
+      {/* Global Wet/Dry Strength (0-100%) across entire filter chain */}
+      {onChangeGlobalMix && (
+        <div className="global-mix-bar">
+          <div className="slider-head">
+            <span className="global-mix-label">全局滤镜强度（干湿混合）</span>
+            <button
+              type="button"
+              className="mono-val editable-val"
+              title="点击恢复 100% 全强度"
+              onClick={() => onChangeGlobalMix(1.0)}
+            >
+              {Math.round(globalMix * 100)}%
+            </button>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.01}
+            value={globalMix}
+            aria-label="全局滤镜强度"
+            onPointerDown={() => onSliderDraggingChange?.(true)}
+            onPointerUp={() => onSliderDraggingChange?.(false)}
+            onPointerCancel={() => onSliderDraggingChange?.(false)}
+            onChange={(e) => onChangeGlobalMix(Number.parseFloat(e.target.value))}
+          />
+        </div>
+      )}
+
       {/* Mobile / Tablet horizontal node selector pills */}
       {showNodePills && nodes.length > 0 && (
         <div className="mobile-node-pills">
@@ -271,7 +309,45 @@ export const NodeInspector: React.FC<NodeInspectorProps> = ({
       {/* Group 1: Basic (always expanded) */}
       <div className="param-section">
         <div className="param-section-label">基础</div>
-        <div className="param-section-body">{basicParams.map(renderControl)}</div>
+        <div className="param-section-body">
+          {!isCropNode && onUpdateNodeOpacity && (
+            <div className="param-row slider-row node-opacity-row">
+              <div className="slider-head">
+                <label className="param-label">本节点混合强度</label>
+                <button
+                  type="button"
+                  className="mono-val editable-val"
+                  title="点击恢复 100%"
+                  onClick={() => onUpdateNodeOpacity(node.id, 1.0, true)}
+                >
+                  {Math.round(nodeOpacity * 100)}%
+                </button>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={nodeOpacity}
+                aria-label="本节点混合强度"
+                onPointerDown={() => {
+                  onBeginParamEdit();
+                  onSliderDraggingChange?.(true);
+                }}
+                onPointerUp={() => {
+                  onCommitParamEdit();
+                  onSliderDraggingChange?.(false);
+                }}
+                onPointerCancel={() => {
+                  onCommitParamEdit();
+                  onSliderDraggingChange?.(false);
+                }}
+                onChange={(e) => onUpdateNodeOpacity(node.id, Number.parseFloat(e.target.value), false)}
+              />
+            </div>
+          )}
+          {basicParams.map(renderControl)}
+        </div>
       </div>
 
       {/* Group 2: Advanced (collapsed by default; visibleWhen-filtered count) */}

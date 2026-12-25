@@ -155,7 +155,8 @@ export class PipelineRenderer {
       sourceH: number;
       maxDim: number;
       updateMainState: boolean;
-    }
+    },
+    globalMix = 1.0
   ): {
     slot: FboSlot | null;
     texture: WebGLTexture;
@@ -182,13 +183,55 @@ export class PipelineRenderer {
     let currentSlot: FboSlot | null = null;
     let passCount = 0;
 
+    // Track dry reference (after spatial_crop so globalMix fades filter strength without jumping framing)
+    let dryRefTex: WebGLTexture = sourceTex;
+    let hasNonCropEffect = false;
+
     const blitProgram = this.registry.getBlitProgram();
+    const mixProgram = this.registry.getMixProgram();
     const getLoc = this.registry.getUniformLocation.bind(this.registry);
+
+    const runMixBlend = (
+      baseTex: WebGLTexture,
+      effectTex: WebGLTexture,
+      outW: number,
+      outH: number,
+      mixAmount: number,
+      sampling: SamplingMode
+    ): FboSlot => {
+      const safeSlot = this.ctx.acquireFbo(outW, outH, effectTex, !updateMainState, baseTex);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, safeSlot.fbo);
+      gl.viewport(0, 0, safeSlot.width, safeSlot.height);
+      gl.useProgram(mixProgram.program);
+      this.ctx.bindTextureWithSampling(0, baseTex, sampling);
+      this.ctx.bindTextureWithSampling(1, effectTex, sampling);
+      const uBase = this.registry.getUniformLocation(mixProgram, 'uBaseTex');
+      if (uBase) gl.uniform1i(uBase, 0);
+      const uEff = this.registry.getUniformLocation(mixProgram, 'uEffectTex');
+      if (uEff) gl.uniform1i(uEff, 1);
+      const uMix = this.registry.getUniformLocation(mixProgram, 'uMix');
+      if (uMix) gl.uniform1f(uMix, Math.max(0, Math.min(1, mixAmount)));
+      const uFlipY = this.registry.getUniformLocation(mixProgram, 'uFlipY');
+      if (uFlipY) gl.uniform1f(uFlipY, 0.0);
+      this.ctx.drawFullscreenTriangle();
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      return safeSlot;
+    };
 
     for (const node of nodes) {
       if (!node.enabled) continue;
       const def = SHADER_DEF_MAP.get(node.shaderId);
       if (!def) continue;
+
+      const isCropNode = node.shaderId === 'spatial_crop';
+      const nodeOpacity = isCropNode
+        ? 1.0
+        : Math.max(0, Math.min(1, typeof node.opacity === 'number' ? node.opacity : 1.0));
+      if (!isCropNode && nodeOpacity <= 0.001) continue;
 
       const compiled = this.registry.getProgram(node.shaderId);
 
@@ -310,11 +353,49 @@ export class PipelineRenderer {
         this.temporalRing.pushFrame(passInputTex, currentW, currentH, blitProgram, getLoc);
       }
 
-      currentTex = targetSlot.texture;
-      currentW = targetSlot.width;
-      currentH = targetSlot.height;
-      currentSlot = targetSlot;
+      let finalNodeSlot = targetSlot;
+      if (!isCropNode && nodeOpacity < 0.999) {
+        finalNodeSlot = runMixBlend(
+          passInputTex,
+          targetSlot.texture,
+          targetSlot.width,
+          targetSlot.height,
+          nodeOpacity,
+          sampling
+        );
+      }
+
+      currentTex = finalNodeSlot.texture;
+      currentW = finalNodeSlot.width;
+      currentH = finalNodeSlot.height;
+      currentSlot = finalNodeSlot;
       passCount += 1;
+
+      if (isCropNode && !hasNonCropEffect) {
+        dryRefTex = currentTex;
+      } else if (!isCropNode) {
+        hasNonCropEffect = true;
+      }
+    }
+
+    // Apply global wet/dry mix (0..100%) across all non-crop effects cleanly
+    const clampedGlobalMix = Math.max(0, Math.min(1, globalMix));
+    if (hasNonCropEffect && clampedGlobalMix < 0.999) {
+      const hasCrispPixelNode = nodes.some(
+        (n) => n.enabled && Boolean(SHADER_DEF_MAP.get(n.shaderId)?.forceNearest)
+      );
+      const mixedSlot = runMixBlend(
+        dryRefTex,
+        currentTex,
+        currentW,
+        currentH,
+        clampedGlobalMix,
+        hasCrispPixelNode ? 'nearest' : 'linear'
+      );
+      currentTex = mixedSlot.texture;
+      currentW = mixedSlot.width;
+      currentH = mixedSlot.height;
+      currentSlot = mixedSlot;
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -339,9 +420,10 @@ export class PipelineRenderer {
   public render(
     nodes: FilterNodeConfig[],
     timeSeconds: number,
-    present: PresentOptions
+    present: PresentOptions,
+    globalMix = 1.0
   ): RenderResult {
-    const chain = this.executeChain(nodes, timeSeconds, true);
+    const chain = this.executeChain(nodes, timeSeconds, true, undefined, globalMix);
     this.presentToScreen(present);
     const glError = this.ctx.gl.getError();
     return {
@@ -419,10 +501,11 @@ export class PipelineRenderer {
     timeSeconds: number,
     exportScale = 1,
     recordTemporalHistory = false,
-    resizeOpts?: { maxLongEdge?: number; resizeSampling?: 'auto' | 'nearest' | 'linear' }
+    resizeOpts?: { maxLongEdge?: number; resizeSampling?: 'auto' | 'nearest' | 'linear' },
+    globalMix = 1.0
   ): { imageData: ImageData; width: number; height: number } {
     const gl = this.ctx.gl;
-    const chain = this.executeChain(nodes, timeSeconds, recordTemporalHistory);
+    const chain = this.executeChain(nodes, timeSeconds, recordTemporalHistory, undefined, globalMix);
 
     const maxTex = this.ctx.maxTextureSize;
     let targetW: number;
@@ -558,6 +641,112 @@ export class PipelineRenderer {
 
     if (gl.isContextLost()) return null;
 
+    const imageData = new ImageData(
+      new Uint8ClampedArray(pixels.buffer),
+      readSlot.width,
+      readSlot.height
+    );
+    return { imageData, width: readSlot.width, height: readSlot.height };
+  }
+
+  /**
+   * Render an arbitrary external TexImageSource (for batch multi-photo export) reusing the SINGLE
+   * WebGL2 context without clobbering the live viewport's source texture or temporal ring buffer.
+   */
+  public renderExternalSourceToImageData(
+    source: TexImageSource,
+    sourceW: number,
+    sourceH: number,
+    nodes: FilterNodeConfig[],
+    exportScale = 1,
+    resizeOpts?: { maxLongEdge?: number; resizeSampling?: 'auto' | 'nearest' | 'linear' },
+    globalMix = 1.0
+  ): { imageData: ImageData; width: number; height: number } | null {
+    const gl = this.ctx.gl;
+    if (gl.isContextLost()) return null;
+
+    const tempTex = this.ctx.uploadThumbSource(source, sourceW, sourceH);
+    const chain = this.executeChain(
+      nodes,
+      0,
+      false,
+      {
+        sourceTex: tempTex,
+        sourceW,
+        sourceH,
+        maxDim: this.maxWorkingDim,
+        updateMainState: false,
+      },
+      globalMix
+    );
+
+    const maxTex = this.ctx.maxTextureSize;
+    let targetW: number;
+    let targetH: number;
+    const customLong = resizeOpts?.maxLongEdge;
+    if (typeof customLong === 'number' && Number.isFinite(customLong) && customLong >= 16) {
+      const longEdge = Math.max(chain.width, chain.height, 1);
+      const ratio = customLong / longEdge;
+      targetW = Math.max(16, Math.min(maxTex, Math.round(chain.width * ratio)));
+      targetH = Math.max(16, Math.min(maxTex, Math.round(chain.height * ratio)));
+    } else {
+      const scale = Math.max(0.1, Math.min(4, exportScale));
+      targetW = Math.max(16, Math.min(maxTex, Math.round(chain.width * scale)));
+      targetH = Math.max(16, Math.min(maxTex, Math.round(chain.height * scale)));
+    }
+
+    const isUpscalingOrSame = targetW >= chain.width && targetH >= chain.height;
+    let effectiveSampling: SamplingMode;
+    if (resizeOpts?.resizeSampling === 'nearest') {
+      effectiveSampling = 'nearest';
+    } else if (resizeOpts?.resizeSampling === 'linear') {
+      effectiveSampling = isUpscalingOrSame ? 'nearest' : 'linear';
+    } else if (isUpscalingOrSame) {
+      effectiveSampling = 'nearest';
+    } else {
+      const hasCrispPixelNode = nodes.some((n) => {
+        if (!n.enabled) return false;
+        return Boolean(SHADER_DEF_MAP.get(n.shaderId)?.forceNearest);
+      });
+      effectiveSampling = hasCrispPixelNode ? 'nearest' : 'linear';
+    }
+
+    let readSlot: FboSlot;
+    if (chain.slot && targetW === chain.width && targetH === chain.height) {
+      readSlot = chain.slot;
+    } else {
+      const blit = this.registry.getBlitProgram();
+      readSlot = this.ctx.acquireFbo(targetW, targetH, chain.texture, true);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, readSlot.fbo);
+      gl.viewport(0, 0, readSlot.width, readSlot.height);
+      gl.useProgram(blit.program);
+      this.ctx.bindTextureWithSampling(0, chain.texture, effectiveSampling);
+      this.ctx.bindTextureWithSampling(1, chain.texture, effectiveSampling);
+      const uProc = this.registry.getUniformLocation(blit, 'uProcessedTex');
+      if (uProc) gl.uniform1i(uProc, 0);
+      const uSrc = this.registry.getUniformLocation(blit, 'uSourceTex');
+      if (uSrc) gl.uniform1i(uSrc, 1);
+      const uFlip = this.registry.getUniformLocation(blit, 'uFlipY');
+      if (uFlip) gl.uniform1f(uFlip, 0.0);
+      const uOrig = this.registry.getUniformLocation(blit, 'uShowOriginal');
+      if (uOrig) gl.uniform1i(uOrig, 0);
+      const uSplit = this.registry.getUniformLocation(blit, 'uSplitPos');
+      if (uSplit) gl.uniform1f(uSplit, -1.0);
+      const uOut = this.registry.getUniformLocation(blit, 'uOutputSize');
+      if (uOut) gl.uniform2f(uOut, readSlot.width, readSlot.height);
+      this.ctx.drawFullscreenTriangle();
+    }
+
+    const pixels = new Uint8Array(readSlot.width * readSlot.height * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, readSlot.fbo);
+    gl.readPixels(0, 0, readSlot.width, readSlot.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+
+    if (gl.isContextLost()) return null;
     const imageData = new ImageData(
       new Uint8ClampedArray(pixels.buffer),
       readSlot.width,

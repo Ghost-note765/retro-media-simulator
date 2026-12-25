@@ -113,8 +113,8 @@
       ]
     },
     {
-      "name": "Kuwahara 油画厚涂 · XDoG 钢笔淡彩 · CMYK 网点 · Riso · Xerox",
-      "file": "art_kuwahara_paint / art_xdog_sketch / print_cmyk_halftone / print_risograph / print_xerox_thermal",
+      "name": "Kuwahara 油画厚涂 · XDoG 钢笔淡彩 · Riso · Xerox",
+      "file": "art_kuwahara_paint / art_xdog_sketch / print_risograph / print_xerox_thermal",
       "source": "Kuwahara (1976) · Winnemöller XDoG (2012) · sevenevesai/riso-windowseat (MIT) · Stefan Gustavson (MIT)",
       "note": "涵盖结构感知油画厚涂、扩展高斯差分漫画线稿、15°/75°/0°/45° 旋转半调、Riso 孔版与 90s Xerox 影印/热敏小票。",
       "links": [

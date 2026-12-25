@@ -1,7 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import type { ExportOptions, ExportResizeOptions } from '../types/media';
+import type { ExportOptions, ExportResizeOptions, RetroAudioMode } from '../types/media';
 import type { FilterNodeConfig } from '../types/pipeline';
 import { extractCpuExportTasks, runCpuPassTasks } from './CpuPassClient';
 import {
@@ -9,6 +9,7 @@ import {
   type FsDirectoryHandle,
 } from './DesktopSaveFolder';
 import { encodeAnimatedGif, type GifEncodeFrame } from './GifEncoder';
+import { createZipBlob, type ZipEntry } from './MiniZip';
 import { getRegisteredCpuPasses } from './ShaderRegistry';
 
 interface MediaGalleryPlugin {
@@ -311,6 +312,7 @@ export async function exportAnimatedGif(
   fallbackNote?: string;
 }> {
   const fps = Math.max(4, Math.min(20, Math.round(options.gifFps || 12)));
+  const startSec = Math.max(0, Number(options.clipStartSec ?? 0));
   const duration = Math.max(0.5, Math.min(12, options.clipDurationSec || 2.5));
   const totalFrames = Math.max(2, Math.round(duration * fps));
   const delayCs = Math.max(2, Math.round(100 / fps));
@@ -326,7 +328,7 @@ export async function exportAnimatedGif(
   };
 
   for (let i = 0; i < totalFrames; i++) {
-    const t = i / fps;
+    const t = startSec + i / fps;
     onProgress?.(i / totalFrames, `渲染帧 ${i + 1}/${totalFrames}`);
     const sampled = await sampleFrameAt(t, options.scale, resizeOpts);
     if (!sampled) throw new Error('无法采样当前渲染帧。');
@@ -381,15 +383,121 @@ function pickVideoMimeType(): { mime: string; ext: 'mp4' | 'webm' } {
   return { mime: 'video/webm', ext: 'webm' };
 }
 
+// Cache MediaElementAudioSourceNode per HTMLVideoElement so repeated audio exports never throw InvalidStateError
+interface CachedVideoAudioRig {
+  ctx: AudioContext;
+  source: MediaElementAudioSourceNode;
+  dest: MediaStreamAudioDestinationNode;
+  activeNodes: AudioNode[];
+}
+const videoAudioRigCache = new WeakMap<HTMLVideoElement, CachedVideoAudioRig>();
+
+function makeWarmSaturationCurve(amount: number): Float32Array<ArrayBuffer> {
+  const n = 256;
+  const curve = new Float32Array(new ArrayBuffer(n * 4));
+  for (let i = 0; i < n; i++) {
+    const x = (i * 2) / n - 1;
+    curve[i] = Math.tanh(x * amount) / Math.tanh(amount);
+  }
+  return curve;
+}
+
+function attachRetroAudioGraph(
+  videoEl: HTMLVideoElement,
+  mode: RetroAudioMode
+): { stream: MediaStream; resume: () => Promise<void> } | null {
+  const AudioCtx =
+    typeof window !== 'undefined'
+      ? (window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext)
+      : undefined;
+  if (!AudioCtx) return null;
+
+  try {
+    let rig = videoAudioRigCache.get(videoEl);
+    if (!rig) {
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaElementSource(videoEl);
+      const dest = ctx.createMediaStreamDestination();
+      rig = { ctx, source, dest, activeNodes: [] };
+      videoAudioRigCache.set(videoEl, rig);
+    }
+
+    // Disconnect previous processing chain cleanly before rebuilding
+    try {
+      rig.source.disconnect();
+    } catch {
+      // ignore
+    }
+    for (const n of rig.activeNodes) {
+      try {
+        n.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    rig.activeNodes = [];
+
+    if (mode === 'tape_lofi') {
+      // 1994 VHS / cassette linear audio: 90Hz–4.2kHz band limit + gentle analog tape saturation
+      const hp = rig.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 90;
+      const lp = rig.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 4200;
+      lp.Q.value = 0.8;
+      const shaper = rig.ctx.createWaveShaper();
+      shaper.curve = makeWarmSaturationCurve(1.65);
+      rig.source.connect(hp);
+      hp.connect(lp);
+      lp.connect(shaper);
+      shaper.connect(rig.dest);
+      rig.activeNodes = [hp, lp, shaper];
+    } else if (mode === 'phone_8khz') {
+      // 2006 flip phone AMR-NB narrowband voice: 320Hz–3.3kHz sharp bandpass + crisp clipping
+      const hp = rig.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 320;
+      hp.Q.value = 1.1;
+      const lp = rig.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3300;
+      lp.Q.value = 1.2;
+      const shaper = rig.ctx.createWaveShaper();
+      shaper.curve = makeWarmSaturationCurve(2.4);
+      rig.source.connect(hp);
+      hp.connect(lp);
+      lp.connect(shaper);
+      shaper.connect(rig.dest);
+      rig.activeNodes = [hp, lp, shaper];
+    } else {
+      rig.source.connect(rig.dest);
+    }
+
+    return {
+      stream: rig.dest.stream,
+      resume: async () => {
+        if (rig!.ctx.state === 'suspended') {
+          await rig!.ctx.resume();
+        }
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Export fixed-container-FPS Video (MP4 when browser supports it, else WebM)
+ * with clip start/end trimming, optional original audio (+ deterministic Web Audio lo-fi filter),
  * keeping container smooth (24/30fps) while preserving hard step-frame holds inside content (Red Line #7).
  */
 export async function exportRenderedVideo(
   sampleFrameAt: FrameSampler,
   nodes: FilterNodeConfig[],
   options: ExportOptions,
-  onProgress?: (ratio: number, label: string) => void
+  onProgress?: (ratio: number, label: string) => void,
+  sourceVideoEl?: HTMLVideoElement | null
 ): Promise<{
   blob: Blob;
   filename: string;
@@ -398,11 +506,13 @@ export async function exportRenderedVideo(
   height: number;
   frameCount: number;
   locationLabel: string;
+  audioIncluded?: boolean;
   fallbackNote?: string;
 }> {
   const { mime, ext } = pickVideoMimeType();
   const containerFps = options.videoContainerFps === 24 ? 24 : 30;
-  const duration = Math.max(0.5, Math.min(15, options.clipDurationSec || 3.0));
+  const startSec = Math.max(0, Number(options.clipStartSec ?? 0));
+  const duration = Math.max(0.5, Math.min(20, options.clipDurationSec || 3.0));
   const totalFrames = Math.max(4, Math.round(duration * containerFps));
   const frameIntervalMs = 1000 / containerFps;
   const cpuTasks = options.useCpuPrecisionPass ? extractCpuExportTasks(nodes) : [];
@@ -412,7 +522,7 @@ export async function exportRenderedVideo(
     resizeSampling: options.resizeSampling,
   };
 
-  const first = await sampleFrameAt(0, options.scale, resizeOpts);
+  const first = await sampleFrameAt(startSec, options.scale, resizeOpts);
   if (!first) throw new Error('画布尚未就绪，无法导出视频。');
 
   // Ensure even dimensions for H.264 / VP9 encoders
@@ -425,12 +535,29 @@ export async function exportRenderedVideo(
   const ctx = offCanvas.getContext('2d');
   if (!ctx) throw new Error('无法创建视频导出画布。');
   ctx.imageSmoothingEnabled = false;
+  ctx.putImageData(first.imageData, 0, 0);
 
-  const stream = offCanvas.captureStream(containerFps);
+  const canvasStream = offCanvas.captureStream(containerFps);
+  const combinedTracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
+
+  // Optional real-time audio muxing when exporting an actual <video> element with keepVideoAudio enabled
+  const wantAudio = Boolean(options.keepVideoAudio && sourceVideoEl);
+  let audioGraph: { stream: MediaStream; resume: () => Promise<void> } | null = null;
+  let audioIncluded = false;
+  if (wantAudio && sourceVideoEl) {
+    audioGraph = attachRetroAudioGraph(sourceVideoEl, options.retroAudioMode ?? 'original');
+    if (audioGraph && audioGraph.stream.getAudioTracks().length > 0) {
+      combinedTracks.push(...audioGraph.stream.getAudioTracks());
+      audioIncluded = true;
+    }
+  }
+
+  const recordStream = new MediaStream(combinedTracks);
   const bitrate = computeTargetVideoBitrate(encW, encH, containerFps);
-  const recorder = new MediaRecorder(stream, {
+  const recorder = new MediaRecorder(recordStream, {
     mimeType: mime,
     videoBitsPerSecond: bitrate,
+    audioBitsPerSecond: audioIncluded ? 128_000 : undefined,
   });
 
   const chunks: Blob[] = [];
@@ -443,24 +570,77 @@ export async function exportRenderedVideo(
     recorder.onerror = () => reject(new Error('视频编码器错误。'));
   });
 
-  recorder.start();
+  let actualFrames = 0;
 
-  for (let i = 0; i < totalFrames; i++) {
-    const t = i / containerFps;
-    onProgress?.(i / totalFrames, `编码视频帧 ${i + 1}/${totalFrames} (${containerFps}fps)`);
-    const sampled = i === 0 ? first : await sampleFrameAt(t, options.scale, resizeOpts);
-    if (!sampled) break;
-    let data = sampled.imageData;
-    if (cpuTasks.length > 0) {
-      data = await runCpuPassTasks(data, cpuTasks);
+  if (audioIncluded && sourceVideoEl && audioGraph) {
+    // Real-time synchronized playback recording so audio and video stay lip-synced from startSec..startSec+duration
+    const prevMuted = sourceVideoEl.muted;
+    const prevLoop = sourceVideoEl.loop;
+    const prevPaused = sourceVideoEl.paused;
+    const prevTime = sourceVideoEl.currentTime;
+
+    try {
+      await audioGraph.resume();
+      sourceVideoEl.pause();
+      sourceVideoEl.loop = false;
+      sourceVideoEl.muted = false;
+      await new Promise<void>((resolve) => {
+        const onSeeked = () => {
+          sourceVideoEl.removeEventListener('seeked', onSeeked);
+          resolve();
+        };
+        sourceVideoEl.addEventListener('seeked', onSeeked, { once: true });
+        sourceVideoEl.currentTime = startSec;
+        setTimeout(resolve, 220);
+      });
+
+      recorder.start();
+      await sourceVideoEl.play();
+      const startWall = performance.now();
+      const endWall = startWall + duration * 1000;
+
+      while (performance.now() < endWall && !sourceVideoEl.ended) {
+        const elapsed = (performance.now() - startWall) * 0.001;
+        const ratio = Math.min(0.98, elapsed / duration);
+        onProgress?.(ratio, `同步录制音视频 ${elapsed.toFixed(1)}s / ${duration.toFixed(1)}s`);
+        const sampled = await sampleFrameAt(startSec + elapsed, options.scale, resizeOpts);
+        if (sampled) {
+          let data = sampled.imageData;
+          if (cpuTasks.length > 0) data = await runCpuPassTasks(data, cpuTasks);
+          ctx.putImageData(data, 0, 0);
+          actualFrames++;
+        }
+        await new Promise((r) => setTimeout(r, Math.max(8, frameIntervalMs * 0.85)));
+      }
+      sourceVideoEl.pause();
+    } finally {
+      sourceVideoEl.muted = prevMuted;
+      sourceVideoEl.loop = prevLoop;
+      sourceVideoEl.currentTime = prevTime;
+      if (!prevPaused) {
+        void sourceVideoEl.play().catch(() => {});
+      }
     }
-    ctx.putImageData(data, 0, 0);
-    await new Promise((r) => setTimeout(r, frameIntervalMs));
+  } else {
+    recorder.start();
+    for (let i = 0; i < totalFrames; i++) {
+      const t = startSec + i / containerFps;
+      onProgress?.(i / totalFrames, `编码视频帧 ${i + 1}/${totalFrames} (${containerFps}fps)`);
+      const sampled = i === 0 ? first : await sampleFrameAt(t, options.scale, resizeOpts);
+      if (!sampled) break;
+      let data = sampled.imageData;
+      if (cpuTasks.length > 0) {
+        data = await runCpuPassTasks(data, cpuTasks);
+      }
+      ctx.putImageData(data, 0, 0);
+      actualFrames++;
+      await new Promise((r) => setTimeout(r, frameIntervalMs));
+    }
   }
 
   recorder.stop();
   const blob = await stopPromise;
-  stream.getTracks().forEach((tr) => tr.stop());
+  canvasStream.getTracks().forEach((tr) => tr.stop());
 
   const safeBase = (options.filename || 'retro-export').replace(/\.(png|jpe?g|gif|mp4|webm)$/i, '');
   const filename = `${safeBase}.${ext}`;
@@ -477,8 +657,137 @@ export async function exportRenderedVideo(
     bytes: blob.size,
     width: encW,
     height: encH,
-    frameCount: totalFrames,
+    frameCount: Math.max(1, actualFrames),
     locationLabel: saved.locationLabel,
+    audioIncluded,
     fallbackNote: saved.fallbackNote,
+  };
+}
+
+export type BatchImageRenderFn = (
+  source: TexImageSource,
+  width: number,
+  height: number,
+  scale: number,
+  resizeOpts?: ExportResizeOptions
+) => { imageData: ImageData; width: number; height: number } | null;
+
+async function decodeFileToSafeCanvas(file: File, capEdge: number): Promise<{ el: HTMLImageElement | HTMLCanvasElement; width: number; height: number }> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error(`图像解码失败: ${file.name}`));
+      el.src = url;
+    });
+    const maxEdge = Math.max(img.naturalWidth, img.naturalHeight);
+    if (maxEdge <= capEdge) {
+      return { el: img, width: img.naturalWidth, height: img.naturalHeight };
+    }
+    const ratio = capEdge / maxEdge;
+    const width = Math.max(16, Math.round(img.naturalWidth * ratio));
+    const height = Math.max(16, Math.round(img.naturalHeight * ratio));
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    const cctx = c.getContext('2d');
+    if (cctx) {
+      cctx.imageSmoothingEnabled = true;
+      cctx.imageSmoothingQuality = 'high';
+      cctx.drawImage(img, 0, 0, width, height);
+      return { el: c, width, height };
+    }
+    return { el: img, width: img.naturalWidth, height: img.naturalHeight };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/**
+ * Batch-process multiple photos through the exact current WebGL2 chain + export scale + CPU precision passes.
+ * - Android APK: saves every image straight to Gallery (Pictures/RetroMediaSim).
+ * - Desktop with custom default folder: writes every image directly into that folder.
+ * - Desktop without custom folder: bundles all rendered images into a single clean .zip file.
+ */
+export async function exportBatchImages(
+  files: File[],
+  renderExternal: BatchImageRenderFn,
+  nodes: FilterNodeConfig[],
+  options: ExportOptions,
+  presetSuffix: string,
+  onProgress?: (ratio: number, label: string) => void
+): Promise<{ count: number; totalBytes: number; locationLabel: string }> {
+  const isNative = Capacitor.isNativePlatform();
+  const isMobileEnv = isNative || (typeof window !== 'undefined' && window.innerWidth < 768);
+  const capEdge = isMobileEnv ? 2048 : 4096;
+
+  const fmt: 'png' | 'jpeg' = options.format === 'jpeg' ? 'jpeg' : 'png';
+  const ext = fmt === 'jpeg' ? 'jpg' : 'png';
+  const cpuTasks = options.useCpuPrecisionPass ? extractCpuExportTasks(nodes) : [];
+  const resizeOpts: ExportResizeOptions = {
+    maxLongEdge: options.maxLongEdge,
+    resizeSampling: options.resizeSampling,
+  };
+
+  const hasDesktopDir = Boolean(
+    !isNative &&
+      options.desktopDirectoryHandle &&
+      (options.desktopDirectoryHandle as FsDirectoryHandle).kind === 'directory'
+  );
+  const shouldBundleZip = !isNative && !hasDesktopDir;
+  const zipEntries: ZipEntry[] = [];
+  let totalBytes = 0;
+  let lastLocation = isNative ? '系统相册 (Pictures/RetroMediaSim)' : '浏览器默认下载目录';
+
+  for (let i = 0; i < files.length; i++) {
+    const file = files[i];
+    onProgress?.(i / files.length, `批量处理 ${i + 1}/${files.length}: ${file.name}`);
+
+    const decoded = await decodeFileToSafeCanvas(file, capEdge);
+    const rendered = renderExternal(decoded.el, decoded.width, decoded.height, options.scale, resizeOpts);
+    if (!rendered) throw new Error(`第 ${i + 1} 张图像渲染失败（${file.name}）`);
+
+    let finalData = rendered.imageData;
+    if (cpuTasks.length > 0) {
+      finalData = await runCpuPassTasks(finalData, cpuTasks);
+    }
+
+    const blob = await imageDataToBlob(finalData, fmt, options.quality);
+    totalBytes += blob.size;
+
+    const baseName = file.name.replace(/\.[^.]+$/, '');
+    const outFilename = `${baseName}_${presetSuffix}.${ext}`;
+
+    if (shouldBundleZip) {
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      zipEntries.push({ name: outFilename, data: buf });
+    } else {
+      const saved = await saveBlob(blob, outFilename, {
+        saveToGallery: true,
+        alsoShareAfterSave: false,
+        desktopDirectoryHandle: options.desktopDirectoryHandle,
+      });
+      lastLocation = saved.locationLabel;
+    }
+
+    // Brief yield so progress bar & Android GPU breathe cleanly
+    await new Promise((r) => setTimeout(r, 12));
+  }
+
+  if (shouldBundleZip) {
+    onProgress?.(0.95, `打包 ${zipEntries.length} 张至 ZIP…`);
+    const zipBlob = createZipBlob(zipEntries);
+    const zipName = `retro_batch_${presetSuffix}_${zipEntries.length}pics.zip`;
+    const saved = await saveBlob(zipBlob, zipName, {});
+    lastLocation = `${saved.locationLabel} (${zipName})`;
+    totalBytes = zipBlob.size;
+  }
+
+  onProgress?.(1, '批量完成');
+  return {
+    count: files.length,
+    totalBytes,
+    locationLabel: lastLocation,
   };
 }

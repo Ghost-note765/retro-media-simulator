@@ -37,6 +37,17 @@ export interface ViewportHandle {
     width: number;
     height: number;
   } | null;
+  renderExternalSourceToData: (
+    source: TexImageSource,
+    width: number,
+    height: number,
+    scale: number,
+    resizeOpts?: ExportResizeOptions
+  ) => {
+    imageData: ImageData;
+    width: number;
+    height: number;
+  } | null;
   renderPresetThumbnail: (
     nodes: FilterNodeConfig[],
     workingCanvas: HTMLCanvasElement
@@ -52,6 +63,7 @@ export interface ViewportHandle {
 interface ViewportCanvasProps {
   nodes: FilterNodeConfig[];
   previewNodes?: FilterNodeConfig[] | null;
+  globalMix?: number;
   mediaSource: ActiveMediaSource | null;
   zoomMode: ZoomMode;
   onZoomModeChange: (zoom: ZoomMode) => void;
@@ -87,6 +99,7 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
   {
     nodes,
     previewNodes = null,
+    globalMix = 1.0,
     mediaSource,
     zoomMode,
     onZoomModeChange,
@@ -105,6 +118,8 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
   const effectiveNodes = previewNodes ?? nodes;
   const nodesRef = useRef<FilterNodeConfig[]>(effectiveNodes);
   nodesRef.current = effectiveNodes;
+  const globalMixRef = useRef<number>(globalMix);
+  globalMixRef.current = previewNodes ? 1.0 : globalMix;
   const mediaSourceRef = useRef<ActiveMediaSource | null>(mediaSource);
   mediaSourceRef.current = mediaSource;
 
@@ -450,7 +465,13 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
       const currentNodes = nodesRef.current;
       let chain: ReturnType<PipelineRenderer['executeChain']>;
       try {
-        chain = renderer.executeChain(currentNodes, timeSeconds, recordHistory);
+        chain = renderer.executeChain(
+          currentNodes,
+          timeSeconds,
+          recordHistory,
+          undefined,
+          globalMixRef.current
+        );
         const { pixelScale } = computeAndApplyCanvasMetrics(
           chain.width,
           chain.height,
@@ -616,7 +637,7 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
       alive = false;
       cancelAnimationFrame(rafId);
     };
-  }, [effectiveNodes, mediaSource, isDynamicMedia, isPlaying, renderSingleFrame, rendererReadyRev, shaderRegistryRev]);
+  }, [effectiveNodes, globalMix, mediaSource, isDynamicMedia, isPlaying, renderSingleFrame, rendererReadyRev, shaderRegistryRev]);
 
   const handleTogglePlay = () => {
     const ms = mediaSourceRef.current;
@@ -684,7 +705,26 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
         const t = isDynamicMedia
           ? playTimeRef.current
           : (performance.now() - startTimeRef.current) * 0.001;
-        return renderer.renderToImageData(nodes, t, scale, false, resizeOpts);
+        return renderer.renderToImageData(nodes, t, scale, false, resizeOpts, globalMixRef.current);
+      },
+      renderExternalSourceToData: (
+        source: TexImageSource,
+        width: number,
+        height: number,
+        scale: number,
+        resizeOpts?: ExportResizeOptions
+      ) => {
+        const renderer = rendererRef.current;
+        if (!renderer || contextLostRef.current || renderer.ctx.isContextLost()) return null;
+        return renderer.renderExternalSourceToImageData(
+          source,
+          width,
+          height,
+          nodes,
+          scale,
+          resizeOpts,
+          globalMixRef.current
+        );
       },
       renderPresetThumbnail: (presetNodes: FilterNodeConfig[], workingCanvas: HTMLCanvasElement) => {
         const renderer = rendererRef.current;
@@ -730,7 +770,14 @@ export const ViewportCanvas = forwardRef<ViewportHandle, ViewportCanvasProps>(fu
             renderer.setSource(ms.video, ms.info.width, ms.info.height, false);
           }
         }
-        return renderer.renderToImageData(nodes, timeSec, scale, true, resizeOpts);
+        return renderer.renderToImageData(
+          nodes,
+          timeSec,
+          scale,
+          true,
+          resizeOpts,
+          globalMixRef.current
+        );
       },
     }),
     [isDynamicMedia, nodes]

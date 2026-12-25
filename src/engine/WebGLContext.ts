@@ -137,14 +137,15 @@ export class WebGLContext {
   }
 
   /**
-   * Acquire a renderable FBO of exact (width, height) that is guaranteed NOT to alias excludeTex
-   * (prevents GL_INVALID_OPERATION feedback loops in Ping-Pong multi-pass chains).
+   * Acquire a renderable FBO of exact (width, height) that is guaranteed NOT to alias excludeTex or excludeTex2
+   * (prevents GL_INVALID_OPERATION feedback loops in Ping-Pong & Mix multi-pass chains).
    */
   public acquireFbo(
     width: number,
     height: number,
     excludeTex: WebGLTexture | null,
-    avoidProtected = false
+    avoidProtected = false,
+    excludeTex2: WebGLTexture | null = null
   ): FboSlot {
     if (this.gl.isContextLost()) throw new WebGLContextLostError();
     const w = Math.max(1, Math.min(this.maxTextureSize, Math.round(width)));
@@ -161,7 +162,11 @@ export class WebGLContext {
     }
 
     for (const slot of list) {
-      if (slot.texture !== excludeTex && (!avoidProtected || slot.texture !== this.protectedTexture)) {
+      if (
+        slot.texture !== excludeTex &&
+        slot.texture !== excludeTex2 &&
+        (!avoidProtected || slot.texture !== this.protectedTexture)
+      ) {
         return slot;
       }
     }

@@ -11,6 +11,7 @@ import type {
 
 import fullscreenVert from '../shaders/common/fullscreen.vert?raw';
 import blitFrag from '../shaders/common/blit.frag?raw';
+import mixBlendFrag from '../shaders/common/mix_blend.frag?raw';
 import downsampleFrag from '../shaders/spatial/downsample.frag?raw';
 import sensorNoiseFrag from '../shaders/sensor/sensor_noise.frag?raw';
 import ntscCompositeFrag from '../shaders/signal/ntsc_composite.frag?raw';
@@ -19,6 +20,7 @@ import quantizeDitherFrag from '../shaders/pixel/quantize_dither.frag?raw';
 import opticsTokakoFrag from '../shaders/optics/optics_tokako.frag?raw';
 import opticsAnimeGlowFrag from '../shaders/optics/optics_anime_glow.frag?raw';
 import opticsFilmHalationFrag from '../shaders/optics/optics_film_halation.frag?raw';
+import overlayTimestampFrag from '../shaders/optics/overlay_timestamp.frag?raw';
 import displayCrtLottesFrag from '../shaders/display/display_crt_lottes.frag?raw';
 import displayCrtNewpixieFrag from '../shaders/display/display_crt_newpixie.frag?raw';
 import displayLcdRgbFrag from '../shaders/display/display_lcd_rgb.frag?raw';
@@ -145,6 +147,76 @@ export const SHADER_DEFINITIONS: ShaderDefinition[] = [
       { key: 'filmContrast', label: '光化学反差曲线', type: 'float', group: 'advanced', defaultValue: 1.08, min: 0.85, max: 1.35, step: 0.02 },
       { key: 'silverGrain', label: '银盐颗粒感', type: 'float', group: 'basic', defaultValue: 0.18, min: 0.0, max: 0.45, step: 0.02 },
       { key: 'animated', label: '动态电影胶片颗粒', type: 'bool', group: 'dynamic', isGroupToggle: true, defaultValue: false },
+    ],
+  },
+  {
+    shaderId: 'overlay_timestamp',
+    label: '复古时间戳 / 录像机 OSD',
+    stage: 'display',
+    era: 'late_90s',
+    yearLabel: '1998',
+    description: '纯确定性硬件点阵字库：90s 橙红数码管日期印（支持自动读取照片 EXIF 拍摄日期）、MiniDV 时码、VHS PLAY ▶、CCTV 叠加与拍立得白边',
+    defaultSampling: 'nearest',
+    isAnimated: (params) => Boolean(params.showTime) || params.style === 'minidv_osd' || params.style === 'cctv_hud',
+    fragmentSource: overlayTimestampFrag,
+    params: [
+      {
+        key: 'style',
+        label: '设备叠加样式',
+        type: 'enum',
+        group: 'basic',
+        defaultValue: 'ccd_date',
+        options: [
+          { value: 'ccd_date', label: '90s 胶片/CCD 橙红日期印', intValue: 0 },
+          { value: 'minidv_osd', label: 'MiniDV 白字时码 OSD', intValue: 1 },
+          { value: 'vhs_osd', label: 'VHS 录像机 PLAY ▶ 叠加', intValue: 2 },
+          { value: 'cctv_hud', label: 'CCTV 监控 CAM 01 REC', intValue: 3 },
+          { value: 'polaroid_frame', label: '拍立得白边底款 + 日期', intValue: 4 },
+        ],
+      },
+      { key: 'year', label: '年份', type: 'int', group: 'basic', defaultValue: 1998, min: 1980, max: 2026, step: 1 },
+      { key: 'month', label: '月份', type: 'int', group: 'basic', defaultValue: 8, min: 1, max: 12, step: 1 },
+      { key: 'day', label: '日期', type: 'int', group: 'basic', defaultValue: 15, min: 1, max: 31, step: 1 },
+      { key: 'showTime', label: '显示时分（HH:MM）', type: 'bool', group: 'basic', defaultValue: false },
+      {
+        key: 'hour',
+        label: '小时',
+        type: 'int',
+        group: 'advanced',
+        defaultValue: 19,
+        min: 0,
+        max: 23,
+        step: 1,
+        visibleWhen: { key: 'showTime', equals: true },
+      },
+      {
+        key: 'minute',
+        label: '分钟',
+        type: 'int',
+        group: 'advanced',
+        defaultValue: 42,
+        min: 0,
+        max: 59,
+        step: 1,
+        visibleWhen: { key: 'showTime', equals: true },
+      },
+      {
+        key: 'position',
+        label: '印字角落位置',
+        type: 'enum',
+        group: 'advanced',
+        defaultValue: 'bottom_right',
+        options: [
+          { value: 'bottom_right', label: '右下角（经典）', intValue: 0 },
+          { value: 'bottom_left', label: '左下角', intValue: 1 },
+          { value: 'top_right', label: '右上角', intValue: 2 },
+          { value: 'top_left', label: '左上角', intValue: 3 },
+        ],
+        visibleWhen: { key: 'style', notEquals: 'polaroid_frame' },
+      },
+      { key: 'scale', label: '字号缩放', type: 'float', group: 'basic', defaultValue: 1.0, min: 0.6, max: 2.0, step: 0.05 },
+      { key: 'glow', label: '红光溢散 / 描边阴影', type: 'float', group: 'advanced', defaultValue: 0.72, min: 0.0, max: 1.0, step: 0.04 },
+      { key: 'opacity', label: '叠加不透明度', type: 'float', group: 'advanced', defaultValue: 0.92, min: 0.2, max: 1.0, step: 0.04 },
     ],
   },
   {
@@ -1553,6 +1625,7 @@ export class ShaderRegistry {
     this.gl = gl;
     this.vertShader = this.compileShader(gl.VERTEX_SHADER, fullscreenVert, 'fullscreen.vert');
     this.registerRaw('__blit__', blitFrag, 0);
+    this.registerRaw('__mix__', mixBlendFrag, 0);
   }
 
   public precompileAll(): string[] {
@@ -1570,6 +1643,12 @@ export class ShaderRegistry {
   public getBlitProgram(): CompiledProgram {
     const p = this.programs.get('__blit__');
     if (!p) throw new Error('Blit 着色器未编译。');
+    return p;
+  }
+
+  public getMixProgram(): CompiledProgram {
+    const p = this.programs.get('__mix__');
+    if (!p) throw new Error('Mix 着色器未编译。');
     return p;
   }
 

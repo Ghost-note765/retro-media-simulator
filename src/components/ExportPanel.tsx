@@ -9,8 +9,10 @@ import {
   type SavedExportDirectory,
 } from '../engine/DesktopSaveFolder';
 import {
+  type BatchImageRenderFn,
   computeTargetVideoBitrate,
   exportAnimatedGif,
+  exportBatchImages,
   exportRenderedVideo,
   exportStaticImage,
   imageDataToBlob,
@@ -24,6 +26,7 @@ import type {
   ExportResizeSampling,
   MediaInfo,
   RenderStats,
+  RetroAudioMode,
 } from '../types/media';
 import type { FilterNodeConfig } from '../types/pipeline';
 
@@ -32,6 +35,12 @@ interface ExportPanelProps {
   inline?: boolean;
   defaultFilename: string;
   mediaInfo: MediaInfo | null;
+  sourceVideoEl?: HTMLVideoElement | null;
+  batchFiles?: File[];
+  presetSuffix?: string;
+  onAddBatchFiles?: (files: File[]) => void;
+  onClearBatch?: () => void;
+  onRenderExternalForBatch?: BatchImageRenderFn;
   nodes: FilterNodeConfig[];
   stats: RenderStats | null;
   onRequestImageData: (
@@ -75,6 +84,12 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
   inline = false,
   defaultFilename,
   mediaInfo,
+  sourceVideoEl = null,
+  batchFiles = [],
+  presetSuffix = 'retro',
+  onAddBatchFiles,
+  onClearBatch,
+  onRenderExternalForBatch,
   nodes,
   stats,
   onRequestImageData,
@@ -93,7 +108,11 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
   const [gifFps, setGifFps] = useState(12);
   const [gifDither, setGifDither] = useState(true);
   const [videoContainerFps, setVideoContainerFps] = useState<24 | 30>(30);
+  const [clipStartSec, setClipStartSec] = useState(0);
   const [clipDurationSec, setClipDurationSec] = useState(2.5);
+  const [keepVideoAudio, setKeepVideoAudio] = useState(true);
+  const [retroAudioMode, setRetroAudioMode] = useState<RetroAudioMode>('original');
+  const batchInputRef = React.useRef<HTMLInputElement | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ ratio: number; label: string } | null>(null);
@@ -156,8 +175,9 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
   useEffect(() => {
     if (open || inline) {
       setFilename(defaultFilename);
+      setClipStartSec(0);
       if (mediaInfo?.durationSec) {
-        setClipDurationSec(Math.min(10, Math.max(1, Number(mediaInfo.durationSec.toFixed(1)))));
+        setClipDurationSec(Math.min(15, Math.max(1, Number(mediaInfo.durationSec.toFixed(1)))));
       }
     }
   }, [open, inline, defaultFilename, mediaInfo?.durationSec]);
@@ -263,15 +283,16 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           return;
         }
 
-        // Video estimate based on resolution-adaptive bitrate
+        // Video estimate based on resolution-adaptive bitrate + optional 128kbps audio
         const encW = outW % 2 === 0 ? outW : outW + 1;
         const encH = outH % 2 === 0 ? outH : outH + 1;
-        const bitrate = computeTargetVideoBitrate(encW, encH, videoContainerFps);
+        const hasAudio = Boolean(keepVideoAudio && sourceVideoEl);
+        const bitrate = computeTargetVideoBitrate(encW, encH, videoContainerFps) + (hasAudio ? 128_000 : 0);
         const nominalBytes = (bitrate * clipDurationSec) / 8;
         setSizePreview({
           loading: false,
           label: `约 ${formatBytes(nominalBytes * 0.65)} ~ ${formatBytes(nominalBytes * 1.15)}`,
-          detail: `${Math.round(bitrate / 1000)} kbps · ${clipDurationSec.toFixed(1)}s`,
+          detail: `${Math.round(bitrate / 1000)} kbps${hasAudio ? '（含音频）' : ''} · ${clipStartSec.toFixed(1)}s→${(clipStartSec + clipDurationSec).toFixed(1)}s`,
         });
       } catch {
         if (!cancelled) {
@@ -300,7 +321,10 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
     gifFps,
     gifDither,
     videoContainerFps,
+    clipStartSec,
     clipDurationSec,
+    keepVideoAudio,
+    sourceVideoEl,
     useCpuPrecisionPass,
     cpuTasks.length,
     mediaInfo?.fileBytes,
@@ -338,14 +362,29 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
       gifFps,
       gifDither,
       videoContainerFps,
+      clipStartSec,
       clipDurationSec,
+      keepVideoAudio: Boolean(keepVideoAudio && sourceVideoEl),
+      retroAudioMode,
       saveToGallery: true,
       alsoShareAfterSave,
       desktopDirectoryHandle: desktopDir?.handle,
     };
 
     try {
-      if (format === 'png' || format === 'jpeg') {
+      if ((format === 'png' || format === 'jpeg') && batchFiles.length >= 2 && onRenderExternalForBatch) {
+        const res = await exportBatchImages(
+          batchFiles,
+          onRenderExternalForBatch,
+          nodes,
+          opts,
+          presetSuffix,
+          (ratio, label) => setProgress({ ratio, label })
+        );
+        setResultMsg(
+          `批量导出完成：共 ${res.count} 张（${formatBytes(res.totalBytes)}），已保存至${res.locationLabel}`
+        );
+      } else if (format === 'png' || format === 'jpeg') {
         const rendered = onRequestImageData(scale, resizeOpts);
         if (!rendered) throw new Error('画布尚未就绪，无法导出。');
         const res = await exportStaticImage(rendered.imageData, nodes, opts);
@@ -365,12 +404,17 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         );
       } else {
         onResetTemporal();
-        const res = await exportRenderedVideo(onSampleFrameAt, nodes, opts, (ratio, label) =>
-          setProgress({ ratio, label })
+        const res = await exportRenderedVideo(
+          onSampleFrameAt,
+          nodes,
+          opts,
+          (ratio, label) => setProgress({ ratio, label }),
+          sourceVideoEl
         );
+        const audioNote = res.audioIncluded ? '，含音轨' : '';
         const fbNote = res.fallbackNote ? `（${res.fallbackNote}）` : '';
         setResultMsg(
-          `已保存视频至${res.locationLabel}：${res.filename}（${res.width}×${res.height}，${res.frameCount} 帧 @ ${videoContainerFps}fps，${formatBytes(res.bytes)}）${fbNote}`
+          `已保存视频至${res.locationLabel}：${res.filename}（${res.width}×${res.height}，${res.frameCount} 帧 @ ${videoContainerFps}fps${audioNote}，${formatBytes(res.bytes)}）${fbNote}`
         );
       }
     } catch (err) {
@@ -451,6 +495,32 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
 
         {isDynamicFormat && (
           <>
+            {(mediaInfo?.durationSec ?? 0) > 1 && (
+              <div className="export-field">
+                <div className="slider-head">
+                  <label>片段起始时间</label>
+                  <span className="mono-val">
+                    {clipStartSec.toFixed(1)}s → {Math.min(mediaInfo?.durationSec ?? 20, clipStartSec + clipDurationSec).toFixed(1)}s
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0.5, Number(((mediaInfo?.durationSec ?? 6) - 0.5).toFixed(1)))}
+                  step={0.5}
+                  value={clipStartSec}
+                  onChange={(e) => {
+                    const nextStart = Number.parseFloat(e.target.value);
+                    setClipStartSec(nextStart);
+                    const totalDur = mediaInfo?.durationSec ?? 15;
+                    if (nextStart + clipDurationSec > totalDur) {
+                      setClipDurationSec(Math.max(0.5, Number((totalDur - nextStart).toFixed(1))));
+                    }
+                  }}
+                />
+              </div>
+            )}
+
             <div className="export-field">
               <div className="slider-head">
                 <label>导出片段时长</label>
@@ -459,7 +529,7 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
               <input
                 type="range"
                 min={0.5}
-                max={10}
+                max={format === 'gif' ? 12 : 20}
                 step={0.5}
                 value={clipDurationSec}
                 onChange={(e) => setClipDurationSec(Number.parseFloat(e.target.value))}
@@ -495,21 +565,58 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
                 </label>
               </>
             ) : (
-              <div className="export-field">
-                <label>容器固定帧率（内容保留硬抽帧）</label>
-                <div className="seg-group">
-                  {([24, 30] as const).map((fps) => (
-                    <button
-                      key={fps}
-                      type="button"
-                      className={`seg-btn ${videoContainerFps === fps ? 'active' : ''}`}
-                      onClick={() => setVideoContainerFps(fps)}
-                    >
-                      {fps} fps
-                    </button>
-                  ))}
+              <>
+                <div className="export-field">
+                  <label>容器固定帧率（内容保留硬抽帧）</label>
+                  <div className="seg-group">
+                    {([24, 30] as const).map((fps) => (
+                      <button
+                        key={fps}
+                        type="button"
+                        className={`seg-btn ${videoContainerFps === fps ? 'active' : ''}`}
+                        onClick={() => setVideoContainerFps(fps)}
+                      >
+                        {fps} fps
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+                {sourceVideoEl && (
+                  <div className="export-field export-dest-box">
+                    <label className="param-row bool-row export-dest-toggle">
+                      <span className="param-label">保留原视频音轨</span>
+                      <label className="switch-wrap">
+                        <input
+                          type="checkbox"
+                          checked={keepVideoAudio}
+                          onChange={(e) => setKeepVideoAudio(e.target.checked)}
+                        />
+                        <span className="switch-track" />
+                      </label>
+                    </label>
+                    {keepVideoAudio && (
+                      <div className="seg-group">
+                        {(
+                          [
+                            { id: 'original', label: '原声直出' },
+                            { id: 'tape_lofi', label: '磁带低通' },
+                            { id: 'phone_8khz', label: '06翻盖机' },
+                          ] as const
+                        ).map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            className={`seg-btn ${retroAudioMode === m.id ? 'active' : ''}`}
+                            onClick={() => setRetroAudioMode(m.id)}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </>
         )}
@@ -655,6 +762,46 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
           </div>
         )}
 
+        {/* Multi-Photo Batch Queue Controls (PNG/JPG) */}
+        {(format === 'png' || format === 'jpeg') && onAddBatchFiles && (
+          <div className="export-field export-dest-box">
+            <input
+              ref={batchInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(e) => {
+                const picked = Array.from(e.target.files ?? []).filter((f) =>
+                  f.type.startsWith('image/') || /\.(png|jpe?g|webp|bmp)$/i.test(f.name)
+                );
+                if (picked.length > 0) onAddBatchFiles(picked);
+                e.target.value = '';
+              }}
+            />
+            <div className="export-dest-row">
+              <span className="export-dest-label">多图批量套滤镜</span>
+              <span className="export-dest-pill mono-val">
+                {batchFiles.length >= 2 ? `已选 ${batchFiles.length} 张` : '单张模式'}
+              </span>
+            </div>
+            <div className="export-dest-actions">
+              <button
+                type="button"
+                className="mini-btn accent-outline"
+                onClick={() => batchInputRef.current?.click()}
+              >
+                {batchFiles.length >= 2 ? '+ 追加照片' : '+ 多选批量导出'}
+              </button>
+              {batchFiles.length >= 2 && onClearBatch && (
+                <button type="button" className="mini-btn" onClick={onClearBatch}>
+                  清空队列
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Live Resolution + File-Size Preview Card */}
         <div className="export-summary export-summary-card">
           <div className="export-summary-row">
@@ -703,11 +850,13 @@ export const ExportPanel: React.FC<ExportPanelProps> = ({
         >
           {busy
             ? '正在编码…'
-            : `导出 ${format.toUpperCase()}${
-                !sizePreview.loading && sizePreview.label && !sizePreview.label.includes('等待')
-                  ? ` · ${sizePreview.label}`
-                  : ''
-              }`}
+            : (format === 'png' || format === 'jpeg') && batchFiles.length >= 2
+              ? `批量导出 ${batchFiles.length} 张 ${format.toUpperCase()}`
+              : `导出 ${format.toUpperCase()}${
+                  !sizePreview.loading && sizePreview.label && !sizePreview.label.includes('等待')
+                    ? ` · ${sizePreview.label}`
+                    : ''
+                }`}
         </button>
       </div>
     </div>

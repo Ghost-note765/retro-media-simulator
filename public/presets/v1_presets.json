@@ -1695,32 +1695,6 @@
       ]
     },
     {
-      "presetId": "newsprint_cmyk_halftone",
-      "name": "CMYK 网点旧报纸 / 美漫",
-      "category": "print",
-      "era": "early_90s",
-      "yearLabel": "1986",
-      "description": "基于 MIT Stefan Gustavson 半调算法：C15°/M75°/Y0°/K45° 旋转网点与泛黄新闻纸（支持切黑白旧报 / 波普美漫）",
-      "version": 1,
-      "nodes": [
-        {
-          "id": "ht_n1",
-          "shaderId": "print_cmyk_halftone",
-          "label": "CMYK 四色旋转网点",
-          "stage": "sensor",
-          "enabled": true,
-          "sampling": "linear",
-          "params": {
-            "printMode": "cmyk_color",
-            "dotFrequency": 78,
-            "inkGain": 1.06,
-            "paperWarmth": 0.62,
-            "dotSoftness": 0.2
-          }
-        }
-      ]
-    },
-    {
       "presetId": "super8_home_movie",
       "name": "Super 8 家庭放映机",
       "category": "camera",
@@ -2214,6 +2188,55 @@
             "contrast": 2.35,
             "tonerNoise": 0.56,
             "paperWear": 0.54
+          }
+        }
+      ]
+    },
+    {
+      "presetId": "date_imprint_1998",
+      "name": "90s 胶片日期印（Quartz Date）",
+      "category": "camera",
+      "era": "late_90s",
+      "yearLabel": "1998",
+      "description": "经典 90 年代傻瓜胶片机/CCD 橙红数码管日期印（支持导入照片自动读 EXIF 拍摄日期，亦可在节点内切 MiniDV/VHS/拍立得白边）",
+      "version": 1,
+      "nodes": [
+        {
+          "id": "qd_n1",
+          "shaderId": "optics_film_halation",
+          "label": "轻度胶片冲扫底感",
+          "stage": "optics",
+          "enabled": true,
+          "sampling": "linear",
+          "params": {
+            "halationStrength": 0.45,
+            "halationThreshold": 0.68,
+            "halationRadius": 7,
+            "shadowToe": 0.08,
+            "filmContrast": 1.04,
+            "silverGrain": 0.14,
+            "animated": false
+          }
+        },
+        {
+          "id": "qd_n2",
+          "shaderId": "overlay_timestamp",
+          "label": "90s 橙红日期印",
+          "stage": "display",
+          "enabled": true,
+          "sampling": "nearest",
+          "params": {
+            "style": "ccd_date",
+            "year": 1998,
+            "month": 8,
+            "day": 15,
+            "hour": 19,
+            "minute": 42,
+            "showTime": false,
+            "position": "bottom_right",
+            "scale": 1,
+            "glow": 0.78,
+            "opacity": 0.94
           }
         }
       ]

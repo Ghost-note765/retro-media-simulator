@@ -29,3 +29,11 @@ cd android && ./gradlew assembleDebug --no-daemon
 - **LCD3x / VBA Color / Sharp Bilinear**：参考 libretro 社区对应 Public Domain 着色器。
 - **GBA 反射式液晶**：基于 `legacy_shaders/gba_lcd_display.frag` 与 VBA 色域双模式实现。
 - **三套主题设计规范**：参考 Marcin Wichary 整理的 *UI Style Guides* 历史档案（Mac OS 8 Platinum 1997、OpenStep 1996、SGI Indigo Magic 1996、Palm OS 2003、Mac OS X Pro HUD 2009）。
+
+
+## PWA 自动热更新发布（GitHub Pages / iPad / 手机免重装）
+
+仓库已自带 `.github/workflows/deploy-pages.yml`：
+1. 将本仓库推送至 GitHub `main` 分支；
+2. 在 GitHub 仓库 `Settings → Pages → Build and deployment → Source` 选择 **GitHub Actions**；
+3. 每次推送自动发布最新版至 `https://<用户名>.github.io/<仓库名>/`，iPad / 手机 Safari 打开后点击「分享 → 添加到主屏幕」，后续每次更新均自动弹窗热更新。

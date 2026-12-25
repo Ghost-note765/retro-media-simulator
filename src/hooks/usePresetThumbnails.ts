@@ -22,7 +22,7 @@ function scheduleIdle(minDelayMs: number): Promise<void> {
         }
       ).requestIdleCallback;
       if (typeof ric === 'function') {
-        ric(() => resolve(), { timeout: 150 });
+        ric(() => resolve(), { timeout: 140 });
       } else {
         resolve();
       }
@@ -65,12 +65,13 @@ function imageDataToThumbUrl(imageData: ImageData): string {
 
 /**
  * Generates real-shader preset thumbnails strictly reusing the SINGLE main WebGL2 context
- * (never creates a 2nd WebGL2 context, eliminating Android WebView 0x9242 context eviction).
+ * with viewport-priority scheduling (visible cards in IntersectionObserver render first!).
  */
 export function usePresetThumbnails(
   presets: PresetConfig[],
   source: ThumbnailSource | null,
-  renderThumbnail: ThumbnailRenderFn
+  renderThumbnail: ThumbnailRenderFn,
+  priorityPresetIds: string[] = []
 ): { thumbnails: Record<string, string>; generating: boolean } {
   const [thumbnails, setThumbnails] = useState<Record<string, string>>({});
   const [generating, setGenerating] = useState(false);
@@ -81,6 +82,9 @@ export function usePresetThumbnails(
   const renderFnRef = useRef<ThumbnailRenderFn>(renderThumbnail);
   renderFnRef.current = renderThumbnail;
 
+  const prioritySetRef = useRef<Set<string>>(new Set(priorityPresetIds));
+  prioritySetRef.current = new Set(priorityPresetIds);
+
   useEffect(() => {
     if (!source || presets.length === 0) return;
 
@@ -90,22 +94,20 @@ export function usePresetThumbnails(
       setThumbnails({});
     }
 
-    const pending = presets.filter((p) => {
+    const remaining = presets.filter((p) => {
       const sig = `${source.key}:${JSON.stringify(p.nodes)}`;
       return renderedSigMapRef.current.get(p.presetId) !== sig;
     });
 
-    if (pending.length === 0) return;
+    if (remaining.length === 0) return;
 
     const myRunId = ++runIdRef.current;
     let cancelled = false;
     const isNarrow = typeof window !== 'undefined' && window.innerWidth < 768;
-    const stepDelayMs = isNarrow ? 36 : 12;
 
     const run = async () => {
       setGenerating(true);
-      // Wait briefly so main viewport completes first frame cleanly before thumbnail loop starts
-      await scheduleIdle(isNarrow ? 180 : 60);
+      await scheduleIdle(isNarrow ? 140 : 50);
       if (cancelled || myRunId !== runIdRef.current) return;
 
       const working = prepareWorkingCanvas(source, 320);
@@ -115,15 +117,35 @@ export function usePresetThumbnails(
       }
 
       try {
-        for (const preset of pending) {
+        while (remaining.length > 0) {
           if (cancelled || myRunId !== runIdRef.current) break;
-          await scheduleIdle(stepDelayMs);
+
+          // Always pick a currently visible (in-viewport) preset card first!
+          const pSet = prioritySetRef.current;
+          let pickIdx = remaining.findIndex((p) => pSet.has(p.presetId));
+          const isVisiblePriority = pickIdx !== -1;
+          if (pickIdx === -1) pickIdx = 0;
+
+          const [preset] = remaining.splice(pickIdx, 1);
+
+          // Render visible cards briskly, backfill off-screen cards gently so UI stays 60fps
+          const delayMs = isVisiblePriority
+            ? isNarrow
+              ? 18
+              : 6
+            : isNarrow
+              ? 48
+              : 22;
+          await scheduleIdle(delayMs);
           if (cancelled || myRunId !== runIdRef.current) break;
 
           try {
             let res = renderFnRef.current(preset.nodes, working);
-            // If main WebGL2 context is mid-boot or mid-recovery, retry cleanly without creating a 2nd context
-            for (let attempt = 0; !res && attempt < 3 && !cancelled && myRunId === runIdRef.current; attempt++) {
+            for (
+              let attempt = 0;
+              !res && attempt < 3 && !cancelled && myRunId === runIdRef.current;
+              attempt++
+            ) {
               await scheduleIdle(220);
               res = renderFnRef.current(preset.nodes, working);
             }

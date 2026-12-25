@@ -105,6 +105,7 @@ export function usePipelineStore() {
   const presetDraftsRef = useRef<Map<string, FilterNodeConfig[]>>(new Map());
   const [hasUnappliedChanges, setHasUnappliedChanges] = useState(false);
   const [justAppliedToast, setJustAppliedToast] = useState(false);
+  const [globalMix, setGlobalMixState] = useState<number>(1.0);
   const appliedTimerRef = useRef<number>(0);
   const committedBaselineRef = useRef<{
     nodes: FilterNodeConfig[];
@@ -207,6 +208,29 @@ export function usePipelineStore() {
       setFuture([]);
     }
   }, []);
+
+  const setGlobalMix = useCallback((mix: number) => {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(mix) ? mix : 1));
+    setGlobalMixState(clamped);
+    setHasUnappliedChanges(true);
+  }, []);
+
+  const updateNodeOpacity = useCallback(
+    (nodeId: string, opacity: number, recordImmediately = false) => {
+      const clamped = Math.max(0, Math.min(1, Number.isFinite(opacity) ? opacity : 1));
+      setHasUnappliedChanges(true);
+      if (recordImmediately) {
+        commitNodes((prev) =>
+          prev.map((n) => (n.id === nodeId ? { ...n, opacity: clamped } : n))
+        );
+        return;
+      }
+      setNodes((prev) =>
+        prev.map((n) => (n.id === nodeId ? { ...n, opacity: clamped } : n))
+      );
+    },
+    [commitNodes]
+  );
 
   const updateNodeParam = useCallback(
     (nodeId: string, key: string, value: ParamValue, recordImmediately = false) => {
@@ -633,6 +657,8 @@ export function usePipelineStore() {
     canRedo: future.length > 0,
     hasUnappliedChanges,
     justAppliedToast,
+    globalMix,
+    setGlobalMix,
     applyPreset,
     confirmApplyCurrent,
     toggleFavoritePreset,
@@ -645,6 +671,7 @@ export function usePipelineStore() {
     beginParamEdit,
     commitParamEdit,
     updateNodeParam,
+    updateNodeOpacity,
     applyNodeParams,
     upsertCropNode,
     removeCropNode,
